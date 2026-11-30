@@ -220,6 +220,31 @@ fun GalleryScreen(viewModel: MainViewModel, state: UiState) {
         }
     }
 
+    /* ---------------- 相册读取权限（相册自动同步的前提） ---------------- */
+    val mediaPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        Manifest.permission.READ_MEDIA_IMAGES
+    } else {
+        Manifest.permission.READ_EXTERNAL_STORAGE
+    }
+    // 开启自动同步时若缺权限，先申请，授权后再真正打开开关
+    var pendingAutoSync by remember { mutableStateOf(false) }
+    val mediaPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            if (pendingAutoSync) {
+                pendingAutoSync = false
+                viewModel.setAutoSync(true)
+            }
+        } else {
+            pendingAutoSync = false
+            Toast.makeText(context, "未授予相册读取权限，无法自动同步", Toast.LENGTH_SHORT).show()
+        }
+    }
+    val hasMediaPermission = {
+        ContextCompat.checkSelfPermission(context, mediaPermission) == PackageManager.PERMISSION_GRANTED
+    }
+
     Scaffold(
         topBar = {
             if (state.selectionMode) {
@@ -418,12 +443,28 @@ fun GalleryScreen(viewModel: MainViewModel, state: UiState) {
             onCreateUser = { pwd, e, pw, n -> viewModel.createUser(pwd, e, pw, n) },
             onDeleteUser = { pwd, e -> viewModel.deleteUser(pwd, e) },
             onUpdateBaseUrl = { url -> viewModel.updateBaseUrl(url) },
-            onSetAutoSync = { on -> viewModel.setAutoSync(on) },
+            onSetAutoSync = { on ->
+                if (!on) {
+                    viewModel.setAutoSync(false)
+                } else if (hasMediaPermission()) {
+                    viewModel.setAutoSync(true)
+                } else {
+                    pendingAutoSync = true
+                    mediaPermissionLauncher.launch(mediaPermission)
+                }
+            },
             onSetSyncInterval = { m -> viewModel.setSyncInterval(m) },
             onSetDefaultSpace = { id -> viewModel.setDefaultSpace(id) },
             onSetShareExpire = { d -> viewModel.setShareExpire(d) },
             onSetDefaultPermission = { p -> viewModel.setDefaultPermission(p) },
-            onSyncNow = { viewModel.syncNow() },
+            onSyncNow = {
+                if (hasMediaPermission()) {
+                    viewModel.syncNow()
+                } else {
+                    Toast.makeText(context, "请先授予相册读取权限", Toast.LENGTH_SHORT).show()
+                    mediaPermissionLauncher.launch(mediaPermission)
+                }
+            },
             onLogout = { showAdmin = false; viewModel.logout() }
         )
     }
