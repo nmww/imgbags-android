@@ -40,7 +40,8 @@ data class UiState(
     val syncInterval: Int = 60,
     val defaultSpaceId: Long? = null,
     val shareExpireDays: Int = 0,
-    val defaultPermission: Int = 1
+    val defaultPermission: Int = 1,
+    val lastSyncResult: String = "尚未同步过"
 )
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -62,7 +63,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 syncInterval = TokenStore.getSyncInterval(application),
                 defaultSpaceId = TokenStore.getDefaultSpace(application)?.toLongOrNull(),
                 shareExpireDays = TokenStore.getShareExpire(application),
-                defaultPermission = TokenStore.getDefaultPermission(application)
+                defaultPermission = TokenStore.getDefaultPermission(application),
+                lastSyncResult = TokenStore.getLastSyncResult(application)
             )
 
             val token = TokenStore.getToken(application)
@@ -120,7 +122,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 syncInterval = s.syncInterval,
                 defaultSpaceId = s.defaultSpaceId,
                 shareExpireDays = s.shareExpireDays,
-                defaultPermission = s.defaultPermission
+                defaultPermission = s.defaultPermission,
+                lastSyncResult = s.lastSyncResult
             )
         }
     }
@@ -281,13 +284,44 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 // 先清空旧链接，避免展示残留的上一次分享结果
                 _state.value = _state.value.copy(shareUrl = null, error = null)
                 val share = repo.createShare(spaceId, expireDays)
-                val url = share.shareUrl
+                // 后端 share_url 可能因反向代理取错 host 而不完整，用 share_path + 当前 baseUrl 兜底
+                val url = share.shareUrl?.takeIf { it.startsWith("http") }
+                    ?: share.sharePath?.let { path ->
+                        val base = _state.value.baseUrl.trim().trimEnd('/')
+                        val site = if (base.contains("/app-api.php")) {
+                            base.substringBefore("/app-api.php")
+                        } else base
+                        site + path
+                    }
                 _state.value = _state.value.copy(
                     shareUrl = url,
                     message = if (url.isNullOrBlank()) "分享创建成功，但未返回链接" else "分享链接已生成"
                 )
             } catch (e: Exception) {
                 _state.value = _state.value.copy(shareUrl = null, error = e.message ?: "创建分享失败")
+            }
+        }
+    }
+
+    /** 单图/选中的图片分享：生成一个只包含这些图片的适配手机端分享页链接 */
+    fun createImageShare(keys: List<String>) {
+        if (keys.isEmpty()) return
+        viewModelScope.launch {
+            _state.value = _state.value.copy(shareUrl = null, error = null)
+            try {
+                val share = repo.createShareByKeys(keys, _state.value.shareExpireDays)
+                val url = share.shareUrl?.takeIf { it.startsWith("http") }
+                    ?: share.sharePath?.let { path ->
+                        val base = _state.value.baseUrl.trim().trimEnd('/')
+                        val site = if (base.contains("/app-api.php")) base.substringBefore("/app-api.php") else base
+                        site + path
+                    }
+                _state.value = _state.value.copy(
+                    shareUrl = url,
+                    message = if (url.isNullOrBlank()) "分享创建成功，但未返回链接" else "图片分享链接已生成"
+                )
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(shareUrl = null, error = e.message ?: "创建图片分享失败")
             }
         }
     }
@@ -360,6 +394,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** 打开设置页时刷新同步状态 */
+    fun refreshSyncStatus() {
+        viewModelScope.launch {
+            _state.value = _state.value.copy(
+                lastSyncResult = TokenStore.getLastSyncResult(getApplication())
+            )
+        }
+    }
+
     /** 开关相册自动同步 */
     fun setAutoSync(enabled: Boolean) {
         viewModelScope.launch {
@@ -429,7 +472,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun syncNow() {
         val application = getApplication<Application>()
         SyncScheduler.syncNow(application)
-        _state.value = _state.value.copy(message = "已开始同步手机相册新照片")
+        _state.value = _state.value.copy(message = "已开始同步手机相册，请稍候…")
+        // WorkManager 异步执行，延迟拉取同步结果回填设置页（否则用户看不到任何反馈）
+        viewModelScope.launch {
+            kotlinx.coroutines.delay(4000)
+            _state.value = _state.value.copy(
+                lastSyncResult = TokenStore.getLastSyncResult(application)
+            )
+        }
     }
 
     fun clearMessage() {
