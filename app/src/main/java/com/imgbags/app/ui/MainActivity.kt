@@ -375,7 +375,10 @@ fun GalleryScreen(viewModel: MainViewModel, state: UiState) {
                     Text("多选")
                 }
                 OutlinedButton(
-                    onClick = { pickFolderLauncher.launch(null) },
+                    onClick = {
+                        Toast.makeText(context, "在文件管理器里选好文件夹后，点底部「使用此文件夹」", Toast.LENGTH_LONG).show()
+                        pickFolderLauncher.launch(null)
+                    },
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(Icons.Filled.Folder, contentDescription = null)
