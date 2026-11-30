@@ -166,8 +166,9 @@ fun GalleryScreen(viewModel: MainViewModel, state: UiState) {
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         uri?.let {
-            val f = copyToCache(context, it)
-            viewModel.uploadFile(f.absolutePath)
+            copyToCache(context, it)?.let { f ->
+                viewModel.uploadFile(f.absolutePath)
+            }
         }
     }
 
