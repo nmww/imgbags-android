@@ -404,18 +404,27 @@ fun GalleryScreen(viewModel: MainViewModel, state: UiState) {
         ShareDialog(
             space = space,
             shareUrl = state.shareUrl,
-            onCreate = { space?.let { viewModel.createShare(it.spaceId) } },
+            // space 为 null 表示"全部图片"，后端以 space_id=0 处理
+            onCreate = { viewModel.createShare(space?.spaceId ?: 0L) },
             onDismiss = { showShare = false; viewModel.clearMessage() }
         )
     }
 
     if (showAdmin) {
-        AdminDialog(
+        SettingsDialog(
             state = state,
             onDismiss = { showAdmin = false },
             onLoadUsers = { pwd -> viewModel.loadUsers(pwd) },
             onCreateUser = { pwd, e, pw, n -> viewModel.createUser(pwd, e, pw, n) },
-            onDeleteUser = { pwd, e -> viewModel.deleteUser(pwd, e) }
+            onDeleteUser = { pwd, e -> viewModel.deleteUser(pwd, e) },
+            onUpdateBaseUrl = { url -> viewModel.updateBaseUrl(url) },
+            onSetAutoSync = { on -> viewModel.setAutoSync(on) },
+            onSetSyncInterval = { m -> viewModel.setSyncInterval(m) },
+            onSetDefaultSpace = { id -> viewModel.setDefaultSpace(id) },
+            onSetShareExpire = { d -> viewModel.setShareExpire(d) },
+            onSetDefaultPermission = { p -> viewModel.setDefaultPermission(p) },
+            onSyncNow = { viewModel.syncNow() },
+            onLogout = { showAdmin = false; viewModel.logout() }
         )
     }
 
@@ -598,32 +607,32 @@ fun ShareDialog(space: Space?, shareUrl: String?, onCreate: () -> Unit, onDismis
         text = {
             Column {
                 if (space == null) {
-                    Text("请先选择一个空间再分享")
+                    Text("将分享「全部图片」中所有空间的内容")
                 } else {
                     Text("将分享「${space.name}」的全部图片")
-                    if (!shareUrl.isNullOrBlank()) {
-                        Spacer(Modifier.height(12.dp))
-                        Text("相册分享链接：", style = MaterialTheme.typography.labelMedium)
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            shareUrl,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = {
-                                clipboard.setText(androidx.compose.ui.text.AnnotatedString(shareUrl))
-                                Toast.makeText(context, "链接已复制", Toast.LENGTH_SHORT).show()
-                            }) { Text("复制链接") }
-                            Button(onClick = {
-                                val send = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, shareUrl)
-                                }
-                                context.startActivity(Intent.createChooser(send, "分享图库"))
-                            }) { Text("通过应用分享") }
-                        }
+                }
+                if (!shareUrl.isNullOrBlank()) {
+                    Spacer(Modifier.height(12.dp))
+                    Text("相册分享链接：", style = MaterialTheme.typography.labelMedium)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        shareUrl,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = {
+                            clipboard.setText(androidx.compose.ui.text.AnnotatedString(shareUrl))
+                            Toast.makeText(context, "链接已复制", Toast.LENGTH_SHORT).show()
+                        }) { Text("复制链接") }
+                        Button(onClick = {
+                            val send = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, shareUrl)
+                            }
+                            context.startActivity(Intent.createChooser(send, "分享图库"))
+                        }) { Text("通过应用分享") }
                     }
                 }
             }
@@ -636,98 +645,221 @@ fun ShareDialog(space: Space?, shareUrl: String?, onCreate: () -> Unit, onDismis
         }
     )
 }
-
-/** 管理员设置页：分配账号、查看/删除用户 */
+/**
+ * 设置页：常规设置（服务器地址 / 默认空间 / 分享有效期 / 可见性）、
+ * 相册自动同步（开关 / 间隔 / 立即同步）、管理员账号分配。
+ */
 @Composable
-fun AdminDialog(
+fun SettingsDialog(
     state: UiState,
     onDismiss: () -> Unit,
     onLoadUsers: (String) -> Unit,
     onCreateUser: (String, String, String, String) -> Unit,
-    onDeleteUser: (String, String) -> Unit
+    onDeleteUser: (String, String) -> Unit,
+    onUpdateBaseUrl: (String) -> Unit,
+    onSetAutoSync: (Boolean) -> Unit,
+    onSetSyncInterval: (Int) -> Unit,
+    onSetDefaultSpace: (Long?) -> Unit,
+    onSetShareExpire: (Int) -> Unit,
+    onSetDefaultPermission: (Int) -> Unit,
+    onSyncNow: () -> Unit,
+    onLogout: () -> Unit
 ) {
     var adminPwd by remember { mutableStateOf("") }
     var newEmail by remember { mutableStateOf("") }
     var newName by remember { mutableStateOf("") }
     var newPwd by remember { mutableStateOf("") }
+    var baseUrlInput by remember { mutableStateOf(state.baseUrl) }
+    // 设置项异步加载完成后回填输入框
+    LaunchedEffect(state.baseUrl) {
+        if (state.baseUrl.isNotBlank()) baseUrlInput = state.baseUrl
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("管理员设置") },
+        title = { Text("设置") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text("当前账号：${state.email}", style = MaterialTheme.typography.bodySmall)
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(12.dp))
 
+                /* ------------------------- 服务器地址 ------------------------- */
+                Text("服务器地址", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(6.dp))
                 OutlinedTextField(
-                    value = adminPwd,
-                    onValueChange = { adminPwd = it },
-                    label = { Text("管理员密码") },
-                    modifier = Modifier.fillMaxWidth(),
-                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()
+                    value = baseUrlInput,
+                    onValueChange = { baseUrlInput = it },
+                    label = { Text("站点地址") },
+                    modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(Modifier.height(8.dp))
-                Button(onClick = { onLoadUsers(adminPwd) }, enabled = adminPwd.isNotEmpty()) {
-                    Text("刷新用户列表")
+                Spacer(Modifier.height(6.dp))
+                Button(onClick = { onUpdateBaseUrl(baseUrlInput) }) { Text("保存地址") }
+
+                HorizontalDivider(Modifier.padding(vertical = 12.dp))
+
+                /* ------------------------- 默认上传空间 ------------------------- */
+                Text("默认上传空间", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = state.defaultSpaceId == null,
+                        onClick = { onSetDefaultSpace(null) },
+                        label = { Text("根目录") }
+                    )
+                    state.spaces.forEach { sp ->
+                        FilterChip(
+                            selected = state.defaultSpaceId == sp.spaceId,
+                            onClick = { onSetDefaultSpace(sp.spaceId) },
+                            label = { Text(sp.name) }
+                        )
+                    }
                 }
 
                 HorizontalDivider(Modifier.padding(vertical = 12.dp))
-                Text("分配新账号", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = newEmail,
-                    onValueChange = { newEmail = it },
-                    label = { Text("新用户邮箱") },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(4.dp))
-                OutlinedTextField(
-                    value = newName,
-                    onValueChange = { newName = it },
-                    label = { Text("昵称（可选）") },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(4.dp))
-                OutlinedTextField(
-                    value = newPwd,
-                    onValueChange = { newPwd = it },
-                    label = { Text("初始密码（至少8位）") },
-                    modifier = Modifier.fillMaxWidth(),
-                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()
-                )
-                Spacer(Modifier.height(8.dp))
-                Button(
-                    onClick = {
-                        onCreateUser(adminPwd, newEmail.trim(), newPwd, newName.trim())
-                        newEmail = ""; newName = ""; newPwd = ""
-                    },
-                    enabled = adminPwd.isNotEmpty() && newEmail.contains("@") && newPwd.length >= 8
-                ) { Text("创建账号") }
+
+                /* ------------------------- 分享有效期 ------------------------- */
+                Text("分享链接有效期", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(0 to "永久", 1 to "1天", 7 to "7天", 30 to "30天").forEach { (d, label) ->
+                        FilterChip(
+                            selected = state.shareExpireDays == d,
+                            onClick = { onSetShareExpire(d) },
+                            label = { Text(label) }
+                        )
+                    }
+                }
 
                 HorizontalDivider(Modifier.padding(vertical = 12.dp))
-                Text("用户列表（${state.users.size}）", style = MaterialTheme.typography.titleMedium)
+
+                /* ------------------------- 默认可见性 ------------------------- */
+                Text("新上传图片默认可见性", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = state.defaultPermission == 1,
+                        onClick = { onSetDefaultPermission(1) },
+                        label = { Text("公开") }
+                    )
+                    FilterChip(
+                        selected = state.defaultPermission == 0,
+                        onClick = { onSetDefaultPermission(0) },
+                        label = { Text("私密") }
+                    )
+                }
+
+                HorizontalDivider(Modifier.padding(vertical = 12.dp))
+
+                /* ------------------------- 相册自动同步 ------------------------- */
+                Text("相册自动同步", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(4.dp))
-                state.users.forEach { u ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("自动上传手机相册新照片", style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.weight(1f))
+                    Switch(checked = state.autoSync, onCheckedChange = { onSetAutoSync(it) })
+                }
+                if (state.autoSync) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("同步间隔", style = MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.height(4.dp))
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(u.email ?: "", style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                "${u.name ?: ""}${if (u.isAdmin) " · 管理员" else ""}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.outline
+                        listOf(15, 30, 60, 180).forEach { m ->
+                            FilterChip(
+                                selected = state.syncInterval == m,
+                                onClick = { onSetSyncInterval(m) },
+                                label = { Text("${m}分钟") }
                             )
-                        }
-                        if (!u.isAdmin) {
-                            TextButton(
-                                onClick = { onDeleteUser(adminPwd, u.email ?: "") },
-                                enabled = adminPwd.isNotEmpty()
-                            ) { Text("删除", color = MaterialTheme.colorScheme.error) }
                         }
                     }
                 }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(onClick = onSyncNow) { Text("立即同步一次") }
+
+                if (state.isAdmin) {
+                    HorizontalDivider(Modifier.padding(vertical = 12.dp))
+                    /* ------------------------- 管理员 ------------------------- */
+                    Text("管理员：账号分配", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = adminPwd,
+                        onValueChange = { adminPwd = it },
+                        label = { Text("管理员密码") },
+                        modifier = Modifier.fillMaxWidth(),
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Button(onClick = { onLoadUsers(adminPwd) }, enabled = adminPwd.isNotEmpty()) {
+                        Text("刷新用户列表")
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = newEmail,
+                        onValueChange = { newEmail = it },
+                        label = { Text("新用户邮箱") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    OutlinedTextField(
+                        value = newName,
+                        onValueChange = { newName = it },
+                        label = { Text("昵称（可选）") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    OutlinedTextField(
+                        value = newPwd,
+                        onValueChange = { newPwd = it },
+                        label = { Text("初始密码（至少8位）") },
+                        modifier = Modifier.fillMaxWidth(),
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Button(
+                        onClick = {
+                            onCreateUser(adminPwd, newEmail.trim(), newPwd, newName.trim())
+                            newEmail = ""; newName = ""; newPwd = ""
+                        },
+                        enabled = adminPwd.isNotEmpty() && newEmail.contains("@") && newPwd.length >= 8
+                    ) { Text("创建账号") }
+
+                    Spacer(Modifier.height(10.dp))
+                    Text("用户列表（${state.users.size}）", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(4.dp))
+                    state.users.forEach { u ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(u.email ?: "", style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    "${u.name ?: ""}${if (u.isAdmin) " · 管理员" else ""}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.outline
+                                )
+                            }
+                            if (!u.isAdmin) {
+                                TextButton(
+                                    onClick = { onDeleteUser(adminPwd, u.email ?: "") },
+                                    enabled = adminPwd.isNotEmpty()
+                                ) { Text("删除", color = MaterialTheme.colorScheme.error) }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(Modifier.padding(vertical = 12.dp))
+                OutlinedButton(onClick = onLogout) { Text("退出登录") }
+                Spacer(Modifier.height(8.dp))
             }
         },
         confirmButton = {

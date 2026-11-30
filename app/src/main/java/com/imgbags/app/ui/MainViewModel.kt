@@ -8,8 +8,10 @@ import com.imgbags.app.data.ApiException
 import com.imgbags.app.data.ImgBagsRepository
 import com.imgbags.app.data.TokenStore
 import com.imgbags.app.network.AccountUser
+import com.imgbags.app.network.ApiClient
 import com.imgbags.app.network.ImageItem
 import com.imgbags.app.network.Space
+import com.imgbags.app.sync.SyncScheduler
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,7 +33,14 @@ data class UiState(
     val uploadProgress: Int = -1,  // -1 无任务，0..100 进度，100 完成
     val uploadingCount: Int = 0,
     val selectedKeys: Set<String> = emptySet(),  // 多选模式选中的图片 key
-    val selectionMode: Boolean = false           // 是否处于多选模式
+    val selectionMode: Boolean = false,          // 是否处于多选模式
+    // ---------------- 设置项 ----------------
+    val baseUrl: String = "",
+    val autoSync: Boolean = false,
+    val syncInterval: Int = 60,
+    val defaultSpaceId: Long? = null,
+    val shareExpireDays: Int = 0,
+    val defaultPermission: Int = 1
 )
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -42,13 +51,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         viewModelScope.launch {
-            val token = TokenStore.getToken(getApplication())
-            val email = TokenStore.getEmail(getApplication())
-            if (token != null) {
+            val application = getApplication<Application>()
+            // 应用已保存的服务器地址
+            val savedUrl = TokenStore.getBaseUrl(application)
+            ApiClient.setBaseUrl(savedUrl)
+
+            _state.value = _state.value.copy(
+                baseUrl = savedUrl,
+                autoSync = TokenStore.isAutoSync(application),
+                syncInterval = TokenStore.getSyncInterval(application),
+                defaultSpaceId = TokenStore.getDefaultSpace(application)?.toLongOrNull(),
+                shareExpireDays = TokenStore.getShareExpire(application),
+                defaultPermission = TokenStore.getDefaultPermission(application)
+            )
+
+            val token = TokenStore.getToken(application)
+            val email = TokenStore.getEmail(application)
+            if (!token.isNullOrBlank()) {
                 _state.value = _state.value.copy(
                     loggedIn = true,
                     email = email ?: "",
-                    isAdmin = (email ?: "").contains("admin") || (email ?: "") == ""
+                    isAdmin = (email ?: "").contains("admin")
                 )
                 refresh()
             }
@@ -71,6 +94,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     loggedIn = true, email = email, loading = false,
                     isAdmin = email.contains("admin")
                 )
+                // 登录成功后恢复相册自动同步调度
+                val application = getApplication<Application>()
+                if (TokenStore.isAutoSync(application)) {
+                    SyncScheduler.schedule(application, _state.value.syncInterval)
+                }
                 refresh()
             } catch (e: ApiException) {
                 _state.value = _state.value.copy(loading = false, error = e.message)
@@ -84,7 +112,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             // 保留记住的凭据，仅清 token
             TokenStore.saveToken(getApplication(), "")
-            _state.value = UiState(email = _state.value.email)
+            val s = _state.value
+            _state.value = UiState(
+                email = s.email,
+                baseUrl = s.baseUrl,
+                autoSync = s.autoSync,
+                syncInterval = s.syncInterval,
+                defaultSpaceId = s.defaultSpaceId,
+                shareExpireDays = s.shareExpireDays,
+                defaultPermission = s.defaultPermission
+            )
         }
     }
 
@@ -175,8 +212,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             _state.value = _state.value.copy(loading = true, message = null)
             try {
-                val spaceId = _state.value.currentSpace?.spaceId
-                val result = repo.uploadFile(java.io.File(path), spaceId, 1, null)
+                val spaceId = _state.value.currentSpace?.spaceId ?: _state.value.defaultSpaceId
+                val result = repo.uploadFile(
+                    java.io.File(path), spaceId, _state.value.defaultPermission, null
+                )
                 _state.value = _state.value.copy(
                     loading = false,
                     message = "上传成功：${result.url ?: result.key}"
@@ -193,14 +232,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun uploadFiles(paths: List<String>) {
         if (paths.isEmpty()) return
         viewModelScope.launch {
-            val spaceId = _state.value.currentSpace?.spaceId
+            val spaceId = _state.value.currentSpace?.spaceId ?: _state.value.defaultSpaceId
+            val permission = _state.value.defaultPermission
             val total = paths.size
             var ok = 0
             var fail = 0
             _state.value = _state.value.copy(uploadingCount = total, uploadProgress = 0, message = null)
             paths.forEachIndexed { idx, path ->
                 try {
-                    repo.uploadFile(java.io.File(path), spaceId, 1, null)
+                    repo.uploadFile(java.io.File(path), spaceId, permission, null)
                     ok++
                 } catch (e: Exception) {
                     fail++
@@ -235,12 +275,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun createShare(spaceId: Long) {
+    fun createShare(spaceId: Long, expireDays: Int = _state.value.shareExpireDays) {
         viewModelScope.launch {
             try {
                 // 先清空旧链接，避免展示残留的上一次分享结果
                 _state.value = _state.value.copy(shareUrl = null, error = null)
-                val share = repo.createShare(spaceId)
+                val share = repo.createShare(spaceId, expireDays)
                 val url = share.shareUrl
                 _state.value = _state.value.copy(
                     shareUrl = url,
@@ -295,6 +335,101 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 _state.value = _state.value.copy(error = e.message ?: "删除账号失败")
             }
         }
+    }
+
+    /* ---------------- 设置项管理 ---------------- */
+
+    /** 修改服务器地址（自动补全 app-api.php 路径） */
+    fun updateBaseUrl(input: String) {
+        viewModelScope.launch {
+            var clean = input.trim()
+            if (clean.isEmpty()) {
+                _state.value = _state.value.copy(error = "服务器地址不能为空")
+                return@launch
+            }
+            if (!clean.contains("app-api.php")) {
+                clean = clean.trimEnd('/') + "/app-api.php/"
+            }
+            if (!clean.endsWith("/")) {
+                clean += "/"
+            }
+            TokenStore.saveBaseUrl(getApplication(), clean)
+            ApiClient.setBaseUrl(clean)
+            _state.value = _state.value.copy(baseUrl = clean, message = "服务器地址已更新")
+            refresh()
+        }
+    }
+
+    /** 开关相册自动同步 */
+    fun setAutoSync(enabled: Boolean) {
+        viewModelScope.launch {
+            val application = getApplication<Application>()
+            TokenStore.setAutoSync(application, enabled)
+            if (enabled) {
+                SyncScheduler.schedule(application, _state.value.syncInterval)
+                _state.value = _state.value.copy(
+                    autoSync = true,
+                    message = "自动同步已开启，将按设定间隔上传新照片"
+                )
+            } else {
+                SyncScheduler.cancel(application)
+                _state.value = _state.value.copy(autoSync = false, message = "自动同步已关闭")
+            }
+        }
+    }
+
+    /** 自动同步间隔（分钟，最小 15） */
+    fun setSyncInterval(minutes: Int) {
+        viewModelScope.launch {
+            val application = getApplication<Application>()
+            val safe = minutes.coerceAtLeast(15)
+            TokenStore.setSyncInterval(application, safe)
+            _state.value = _state.value.copy(syncInterval = safe)
+            if (_state.value.autoSync) {
+                SyncScheduler.schedule(application, safe)
+            }
+            _state.value = _state.value.copy(message = "同步间隔已设为 $safe 分钟")
+        }
+    }
+
+    /** 默认上传空间（null = 根目录） */
+    fun setDefaultSpace(spaceId: Long?) {
+        viewModelScope.launch {
+            TokenStore.saveDefaultSpace(getApplication(), spaceId?.toString() ?: "")
+            _state.value = _state.value.copy(
+                defaultSpaceId = spaceId,
+                message = if (spaceId == null) "默认上传到根目录" else "默认上传空间已更新"
+            )
+        }
+    }
+
+    /** 分享链接有效期（天，0 = 永久） */
+    fun setShareExpire(days: Int) {
+        viewModelScope.launch {
+            TokenStore.setShareExpire(getApplication(), days)
+            _state.value = _state.value.copy(
+                shareExpireDays = days,
+                message = if (days > 0) "分享链接有效期 $days 天" else "分享链接永久有效"
+            )
+        }
+    }
+
+    /** 新上传图片的默认可见性（1 = 公开，0 = 私密） */
+    fun setDefaultPermission(permission: Int) {
+        viewModelScope.launch {
+            TokenStore.setDefaultPermission(getApplication(), permission)
+            _state.value = _state.value.copy(
+                defaultPermission = permission,
+                message = if (permission == 1) "新上传图片默认公开" else "新上传图片默认私密"
+            )
+        }
+    }
+
+    /** 立即触发一次相册同步 */
+    fun syncNow() {
+        val application = getApplication()
+        SyncScheduler.syncNow(application)
+        _state.value = _state.value.copy(message = "已开始同步手机相册新照片")
     }
 
     fun clearMessage() {
