@@ -114,6 +114,7 @@ fun LoginScreen(viewModel: MainViewModel, state: UiState) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GalleryScreen(viewModel: MainViewModel, state: UiState) {
     val context = LocalContext.current
@@ -292,7 +293,7 @@ fun GalleryScreen(viewModel: MainViewModel, state: UiState) {
         ShareDialog(
             space = space,
             shareUrl = state.shareUrl,
-            onCreate = { viewModel.createShare(space.spaceId) },
+            onCreate = { space?.let { viewModel.createShare(it.spaceId) } },
             onDismiss = { showShare = false; viewModel.clearMessage() }
         )
     }
