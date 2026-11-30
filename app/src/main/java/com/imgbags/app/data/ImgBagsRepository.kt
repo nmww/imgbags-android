@@ -123,6 +123,17 @@ class ImgBagsRepository(private val context: Context) {
         return requireOk(api.createShare(token(), body))
     }
 
+    /** 按图片 key 创建分享（单图/多图，space_id=0 表示在所有相册里按 key 过滤） */
+    suspend fun createShareByKeys(keys: List<String>, expireDays: Int = 0): ShareResult {
+        val body = JsonObject()
+        body.addProperty("space_id", 0)
+        val arr = com.google.gson.JsonArray()
+        keys.forEach { arr.add(it) }
+        body.add("keys", arr)
+        if (expireDays > 0) body.addProperty("expire_days", expireDays)
+        return requireOk(api.createShare(token(), body))
+    }
+
     /* ---------------- 管理员能力 ---------------- */
 
     /** 列出全部用户 */
