@@ -85,6 +85,7 @@ data class UploadResult(
 data class ShareResult(
     @SerializedName("share_token") val shareToken: String? = null,
     @SerializedName("share_url") val shareUrl: String? = null,
+    @SerializedName("share_path") val sharePath: String? = null,
     @SerializedName("space_id") val spaceId: Long? = null,
     @SerializedName("space_name") val spaceName: String? = null,
     @SerializedName("image_count") val imageCount: Int? = null,
