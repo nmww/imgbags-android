@@ -27,6 +27,14 @@ object ApiClient {
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(120, TimeUnit.SECONDS)
             .writeTimeout(120, TimeUnit.SECONDS)
+            // 魔搭网关会把无 UA / 非浏览器 UA 的请求误判为 SDK Token 访问并直接拒绝
+            // （Code 10010101007）。显式设置浏览器 UA，避免管理/分享接口随机 403/501。
+            .addInterceptor { chain ->
+                val req = chain.request().newBuilder()
+                    .header("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36")
+                    .build()
+                chain.proceed(req)
+            }
             .addInterceptor(logging)
             .build()
     }
