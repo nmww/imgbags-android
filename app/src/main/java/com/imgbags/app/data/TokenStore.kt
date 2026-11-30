@@ -23,6 +23,8 @@ object TokenStore {
     private val KEY_LAST_SYNC = stringPreferencesKey("last_sync")
     private val KEY_SHARE_EXPIRE = stringPreferencesKey("share_expire")
     private val KEY_DEFAULT_PERMISSION = stringPreferencesKey("default_permission")
+    private val KEY_LAST_SYNC_RESULT = stringPreferencesKey("last_sync_result")
+    private val KEY_LAST_SYNC_AT = stringPreferencesKey("last_sync_at")
 
     suspend fun saveToken(context: Context, token: String) {
         context.dataStore.edit { it[KEY_TOKEN] = token }
@@ -136,6 +138,18 @@ object TokenStore {
 
     suspend fun getDefaultPermission(context: Context): Int {
         return context.dataStore.data.first()[KEY_DEFAULT_PERMISSION]?.toIntOrNull() ?: 1
+    }
+
+    /** 最近一次同步结果描述（供设置页展示，解决"点了没反应"看不到反馈的问题） */
+    suspend fun setLastSyncResult(context: Context, text: String) {
+        context.dataStore.edit {
+            it[KEY_LAST_SYNC_RESULT] = text
+            it[KEY_LAST_SYNC_AT] = System.currentTimeMillis().toString()
+        }
+    }
+
+    suspend fun getLastSyncResult(context: Context): String {
+        return context.dataStore.data.first()[KEY_LAST_SYNC_RESULT] ?: "尚未同步过"
     }
 
     suspend fun clear(context: Context) {
