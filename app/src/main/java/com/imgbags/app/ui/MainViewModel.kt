@@ -427,7 +427,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 立即触发一次相册同步 */
     fun syncNow() {
-        val application = getApplication()
+        val application = getApplication<Application>()
         SyncScheduler.syncNow(application)
         _state.value = _state.value.copy(message = "已开始同步手机相册新照片")
     }

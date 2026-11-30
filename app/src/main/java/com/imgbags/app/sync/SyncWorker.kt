@@ -83,10 +83,9 @@ class SyncWorker(
 
                         maxDateAdded = maxOf(maxDateAdded, dateAdded)
 
-                        val uri = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-                            .buildUpon()
-                            .appendId(id)
-                            .build()
+                        val uri = android.content.ContentUris.withAppendedId(
+                            MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id
+                        )
 
                         val ext = name.substringAfterLast('.', "jpg")
                         val tmp = File(tmpDir, "sync_${id}.$ext")
