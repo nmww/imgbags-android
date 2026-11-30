@@ -1,6 +1,7 @@
 package com.imgbags.app.data
 
 import android.content.Context
+import com.google.gson.JsonObject
 import com.imgbags.app.network.*
 import kotlinx.coroutines.flow.first
 import okhttp3.MediaType.Companion.toMediaType
@@ -33,7 +34,7 @@ class ImgBagsRepository(private val context: Context) {
     }
 
     /** 健康检查 */
-    suspend fun health(): Map<String, Any> {
+    suspend fun health(): JsonObject {
         return requireOk(api.health())
     }
 
@@ -80,27 +81,55 @@ class ImgBagsRepository(private val context: Context) {
 
     /** 删除图片 */
     suspend fun deleteImages(keys: List<String>): BatchResult {
-        return requireOk(api.batch(token(), mapOf("action" to "delete", "keys" to keys)))
+        val body = JsonObject()
+        body.addProperty("action", "delete")
+        val arr = com.google.gson.JsonArray()
+        keys.forEach { arr.add(it) }
+        body.add("keys", arr)
+        return requireOk(api.batch(token(), body))
     }
 
     /** 移动图片到空间 */
     suspend fun moveImages(keys: List<String>, spaceId: Long): BatchResult {
-        return requireOk(
-            api.batch(token(), mapOf("action" to "move", "keys" to keys, "space_id" to spaceId))
-        )
+        val body = JsonObject()
+        body.addProperty("action", "move")
+        val arr = com.google.gson.JsonArray()
+        keys.forEach { arr.add(it) }
+        body.add("keys", arr)
+        body.addProperty("space_id", spaceId)
+        return requireOk(api.batch(token(), body))
     }
 
     /** 修改可见性 */
     suspend fun setPermission(keys: List<String>, permission: Int): BatchResult {
-        return requireOk(
-            api.batch(token(), mapOf("action" to "permission", "keys" to keys, "permission" to permission))
-        )
+        val body = JsonObject()
+        body.addProperty("action", "permission")
+        val arr = com.google.gson.JsonArray()
+        keys.forEach { arr.add(it) }
+        body.add("keys", arr)
+        body.addProperty("permission", permission)
+        return requireOk(api.batch(token(), body))
     }
 
     /** 创建相册分享 */
     suspend fun createShare(spaceId: Long, expireDays: Int = 0): ShareResult {
-        val body = mutableMapOf<String, Any>("space_id" to spaceId)
-        if (expireDays > 0) body["expire_days"] = expireDays
+        val body = JsonObject()
+        body.addProperty("space_id", spaceId)
+        if (expireDays > 0) body.addProperty("expire_days", expireDays)
         return requireOk(api.createShare(token(), body))
+    }
+
+    /* ---------------- 管理员能力 ---------------- */
+
+    /** 列出全部用户 */
+    suspend fun listUsers(adminEmail: String, adminPassword: String): UserListResult {
+        return requireOk(api.listUsers(adminEmail, adminPassword))
+    }
+
+    /** 删除指定用户（按 email 或 id） */
+    suspend fun deleteUser(adminEmail: String, adminPassword: String, email: String): BatchResult {
+        return requireOk(
+            api.deleteUser(adminEmail, adminPassword, mapOf("email" to email))
+        )
     }
 }

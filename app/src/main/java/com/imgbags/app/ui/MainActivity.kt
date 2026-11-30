@@ -6,19 +6,20 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.Environment
 import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -35,8 +36,10 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
+import com.imgbags.app.data.TokenStore
 import com.imgbags.app.network.ImageItem
 import com.imgbags.app.network.Space
+import kotlinx.coroutines.launch
 import java.io.File
 
 class MainActivity : ComponentActivity() {
@@ -62,9 +65,25 @@ fun AppRoot(viewModel: MainViewModel = viewModel()) {
 
 @Composable
 fun LoginScreen(viewModel: MainViewModel, state: UiState) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    val context = LocalContext.current
+    var remember by remember { mutableStateOf(true) }
+
+    // 启动时自动填充记住的凭据
+    LaunchedEffect(Unit) {
+        val savedEmail = TokenStore.getEmail(context) ?: ""
+        val savedPwd = TokenStore.getRememberedPassword(context) ?: ""
+        val isRemembered = TokenStore.isRemembered(context)
+        if (savedEmail.isNotEmpty()) {
+            email = savedEmail
+            remember = isRemembered
+        }
+        if (isRemembered && savedPwd.isNotEmpty()) {
+            password = savedPwd
+        }
+    }
 
     Surface(modifier = Modifier.fillMaxSize()) {
         Column(
@@ -92,9 +111,17 @@ fun LoginScreen(viewModel: MainViewModel, state: UiState) {
                 modifier = Modifier.fillMaxWidth(),
                 visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()
             )
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Checkbox(checked = remember, onCheckedChange = { remember = it })
+                Text("记住账号密码", style = MaterialTheme.typography.bodyMedium)
+            }
+            Spacer(Modifier.height(16.dp))
             Button(
-                onClick = { viewModel.login(email, password) },
+                onClick = { viewModel.login(email.trim(), password, remember) },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = !state.loading
             ) {
@@ -106,7 +133,7 @@ fun LoginScreen(viewModel: MainViewModel, state: UiState) {
             }
             Spacer(Modifier.height(24.dp))
             Text(
-                "没有账号？请先在网页端注册，或联系管理员创建。",
+                "没有账号？请联系管理员在 App 内分配，或网页端注册。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.outline
             )
@@ -121,34 +148,36 @@ fun GalleryScreen(viewModel: MainViewModel, state: UiState) {
     var showCreateSpace by remember { mutableStateOf(false) }
     var newSpaceName by remember { mutableStateOf("") }
     var showShare by remember { mutableStateOf(false) }
+    var showAdmin by remember { mutableStateOf(false) }
     var selectedImage by remember { mutableStateOf<ImageItem?>(null) }
     var showImageDialog by remember { mutableStateOf(false) }
-
-    // 拍照临时文件
     var cameraFile by remember { mutableStateOf<File?>(null) }
 
     val cameraLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.TakePicture()
     ) { success ->
         if (success) {
-            cameraFile?.let { f ->
-                viewModel.uploadFile(f.absolutePath)
-            }
+            cameraFile?.let { f -> viewModel.uploadFile(f.absolutePath) }
         }
     }
 
+    // 单选上传
     val pickImageLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         uri?.let {
-            // 复制到缓存再上传（避免 ContentResolver 流读取复杂化）
-            val cacheDir = File(context.cacheDir, "upload")
-            cacheDir.mkdirs()
-            val out = File(cacheDir, "img_${System.currentTimeMillis()}.jpg")
-            context.contentResolver.openInputStream(it)?.use { input ->
-                out.outputStream().use { output -> input.copyTo(output) }
-            }
-            viewModel.uploadFile(out.absolutePath)
+            val f = copyToCache(context, it)
+            viewModel.uploadFile(f.absolutePath)
+        }
+    }
+
+    // 多选上传（批量）
+    val pickMultipleLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(maxItems = 50)
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            val paths = uris.mapNotNull { copyToCache(context, it)?.absolutePath }
+            viewModel.uploadFiles(paths)
         }
     }
 
@@ -156,7 +185,6 @@ fun GalleryScreen(viewModel: MainViewModel, state: UiState) {
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            // 启动拍照
             val f = File(context.cacheDir, "camera").apply { mkdirs() }
             val photo = File(f, "img_${System.currentTimeMillis()}.jpg")
             cameraFile = photo
@@ -187,6 +215,11 @@ fun GalleryScreen(viewModel: MainViewModel, state: UiState) {
             TopAppBar(
                 title = { Text(state.currentSpace?.name ?: "全部图片") },
                 actions = {
+                    if (state.isAdmin) {
+                        IconButton(onClick = { showAdmin = true }) {
+                            Icon(Icons.Filled.Settings, contentDescription = "设置")
+                        }
+                    }
                     IconButton(onClick = { showShare = true }) {
                         Icon(Icons.Filled.Share, contentDescription = "分享")
                     }
@@ -209,21 +242,53 @@ fun GalleryScreen(viewModel: MainViewModel, state: UiState) {
         }
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
-            // 空间横向列表
             SpaceBar(spaces = state.spaces, current = state.currentSpace, onSelect = {
                 viewModel.selectSpace(it)
             })
-            // 上传按钮
-            OutlinedButton(
-                onClick = { pickImageLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
-            ) {
-                Icon(Icons.Filled.Upload, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("从相册选择图片上传")
+
+            // 批量上传进度条
+            if (state.uploadProgress >= 0 && state.uploadingCount > 0) {
+                LinearProgressIndicator(
+                    progress = state.uploadProgress / 100f,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+                )
+                Text(
+                    "上传中 ${state.uploadProgress}%",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
             }
 
-            // 图库网格
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        pickImageLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Filled.Upload, contentDescription = null)
+                    Spacer(Modifier.width(4.dp))
+                    Text("单张上传")
+                }
+                Button(
+                    onClick = {
+                        pickMultipleLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Filled.LibraryAdd, contentDescription = null)
+                    Spacer(Modifier.width(4.dp))
+                    Text("批量多选")
+                }
+            }
+
             if (state.loading) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
@@ -248,7 +313,6 @@ fun GalleryScreen(viewModel: MainViewModel, state: UiState) {
         }
     }
 
-    // 提示消息
     state.message?.let { msg ->
         LaunchedEffect(msg) {
             Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
@@ -262,7 +326,6 @@ fun GalleryScreen(viewModel: MainViewModel, state: UiState) {
         }
     }
 
-    // 新建空间对话框
     if (showCreateSpace) {
         AlertDialog(
             onDismissRequest = { showCreateSpace = false },
@@ -287,7 +350,6 @@ fun GalleryScreen(viewModel: MainViewModel, state: UiState) {
         )
     }
 
-    // 分享对话框
     if (showShare) {
         val space = state.currentSpace
         ShareDialog(
@@ -298,7 +360,16 @@ fun GalleryScreen(viewModel: MainViewModel, state: UiState) {
         )
     }
 
-    // 图片详情对话框
+    if (showAdmin) {
+        AdminDialog(
+            state = state,
+            onDismiss = { showAdmin = false },
+            onLoadUsers = { pwd -> viewModel.loadUsers(pwd) },
+            onCreateUser = { pwd, e, pw, n -> viewModel.createUser(pwd, e, pw, n) },
+            onDeleteUser = { pwd, e -> viewModel.deleteUser(pwd, e) }
+        )
+    }
+
     if (showImageDialog && selectedImage != null) {
         ImageDetailDialog(
             img = selectedImage!!,
@@ -308,6 +379,28 @@ fun GalleryScreen(viewModel: MainViewModel, state: UiState) {
             },
             onDismiss = { showImageDialog = false }
         )
+    }
+}
+
+/** 把 Uri 复制到缓存文件，返回 File（失败返回 null） */
+private fun copyToCache(context: android.content.Context, uri: Uri): File? {
+    return try {
+        val cacheDir = File(context.cacheDir, "upload").apply { mkdirs() }
+        val ext = context.contentResolver.getType(uri)?.let { mt ->
+            when {
+                mt.contains("png") -> ".png"
+                mt.contains("webp") -> ".webp"
+                mt.contains("gif") -> ".gif"
+                else -> ".jpg"
+            }
+        } ?: ".jpg"
+        val out = File(cacheDir, "img_${System.currentTimeMillis()}_${(0..9999).random()}$ext")
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            out.outputStream().use { output -> input.copyTo(output) }
+        }
+        out
+    } catch (e: Exception) {
+        null
     }
 }
 
@@ -387,6 +480,105 @@ fun ShareDialog(space: Space?, shareUrl: String?, onCreate: () -> Unit, onDismis
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("关闭") }
+        }
+    )
+}
+
+/** 管理员设置页：分配账号、查看/删除用户 */
+@Composable
+fun AdminDialog(
+    state: UiState,
+    onDismiss: () -> Unit,
+    onLoadUsers: (String) -> Unit,
+    onCreateUser: (String, String, String, String) -> Unit,
+    onDeleteUser: (String, String) -> Unit
+) {
+    var adminPwd by remember { mutableStateOf("") }
+    var newEmail by remember { mutableStateOf("") }
+    var newName by remember { mutableStateOf("") }
+    var newPwd by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("管理员设置") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("当前账号：${state.email}", style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(8.dp))
+
+                OutlinedTextField(
+                    value = adminPwd,
+                    onValueChange = { adminPwd = it },
+                    label = { Text("管理员密码") },
+                    modifier = Modifier.fillMaxWidth(),
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()
+                )
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = { onLoadUsers(adminPwd) }, enabled = adminPwd.isNotEmpty()) {
+                    Text("刷新用户列表")
+                }
+
+                HorizontalDivider(Modifier.padding(vertical = 12.dp))
+                Text("分配新账号", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = newEmail,
+                    onValueChange = { newEmail = it },
+                    label = { Text("新用户邮箱") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(4.dp))
+                OutlinedTextField(
+                    value = newName,
+                    onValueChange = { newName = it },
+                    label = { Text("昵称（可选）") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(4.dp))
+                OutlinedTextField(
+                    value = newPwd,
+                    onValueChange = { newPwd = it },
+                    label = { Text("初始密码（至少8位）") },
+                    modifier = Modifier.fillMaxWidth(),
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()
+                )
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    onClick = {
+                        onCreateUser(adminPwd, newEmail.trim(), newPwd, newName.trim())
+                        newEmail = ""; newName = ""; newPwd = ""
+                    },
+                    enabled = adminPwd.isNotEmpty() && newEmail.contains("@") && newPwd.length >= 8
+                ) { Text("创建账号") }
+
+                HorizontalDivider(Modifier.padding(vertical = 12.dp))
+                Text("用户列表（${state.users.size}）", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(4.dp))
+                state.users.forEach { u ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(u.email ?: "", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "${u.name ?: ""}${if (u.isAdmin) " · 管理员" else ""}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.outline
+                            )
+                        }
+                        if (!u.isAdmin) {
+                            TextButton(
+                                onClick = { onDeleteUser(adminPwd, u.email ?: "") },
+                                enabled = adminPwd.isNotEmpty()
+                            ) { Text("删除", color = MaterialTheme.colorScheme.error) }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("完成") }
         }
     )
 }

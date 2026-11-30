@@ -49,10 +49,10 @@ data class ImageItem(
     val markdown: String? = null,
     val name: String? = null,
     @SerializedName("origin_name") val originName: String? = null,
-    val size: Long? = null,
+    val size: Double? = null,
     val mimetype: String? = null,
-    val width: Int? = null,
-    val height: Int? = null,
+    val width: Double? = null,
+    val height: Double? = null,
     val note: String? = null,
     val date: String? = null
 )
@@ -73,12 +73,12 @@ data class UploadResult(
     val url: String? = null,
     @SerializedName("thumbnail_url") val thumbnailUrl: String? = null,
     val markdown: String? = null,
-    @SerializedName("space_id") val spaceId: Long? = null,
+    @SerializedName("space_id") val spaceId: Double? = null,
     val name: String? = null,
     @SerializedName("origin_name") val originName: String? = null,
-    val size: Long? = null,
-    val width: Int? = null,
-    val height: Int? = null
+    val size: Double? = null,
+    val width: Double? = null,
+    val height: Double? = null
 )
 
 /** 分享结果 */
@@ -101,4 +101,19 @@ data class BatchItemResult(
     val key: String? = null,
     val ok: Boolean = false,
     val message: String? = null
+)
+
+/** 用户账号（管理员视角） */
+data class AccountUser(
+    val id: Long? = null,
+    val email: String? = null,
+    val name: String? = null,
+    @SerializedName("is_admin") val isAdmin: Boolean = false,
+    @SerializedName("created_at") val createdAt: String? = null
+)
+
+/** 用户列表 */
+data class UserListResult(
+    val items: List<AccountUser> = emptyList(),
+    val total: Int = 0
 )

@@ -1,5 +1,6 @@
 package com.imgbags.app.network
 
+import com.google.gson.JsonObject
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
 import retrofit2.Response
@@ -15,7 +16,7 @@ import retrofit2.http.Query
 interface ImgBagsApi {
 
     @GET("health")
-    suspend fun health(): ApiResponse<Map<String, Any>>
+    suspend fun health(): ApiResponse<JsonObject>
 
     /** 创建用户（需管理员凭据） */
     @POST("users")
@@ -67,17 +68,32 @@ interface ImgBagsApi {
         @Part("note") note: RequestBody?
     ): ApiResponse<UploadResult>
 
-    /** 批量操作 */
+    /** 批量操作（JsonObject 避免 Map<String,Any> 泛型序列化崩溃） */
     @POST("images/batch")
     suspend fun batch(
         @Header("X-Lsky-Token") token: String,
-        @Body body: Map<String, Any>
+        @Body body: JsonObject
     ): ApiResponse<BatchResult>
 
     /** 创建相册分享 */
     @POST("share/create")
     suspend fun createShare(
         @Header("X-Lsky-Token") token: String,
-        @Body body: Map<String, Any>
+        @Body body: JsonObject
     ): ApiResponse<ShareResult>
+
+    /** 管理员：列出用户 */
+    @GET("admin/users")
+    suspend fun listUsers(
+        @Header("X-Admin-Email") adminEmail: String,
+        @Header("X-Admin-Password") adminPassword: String
+    ): ApiResponse<UserListResult>
+
+    /** 管理员：删除用户 */
+    @POST("admin/users/delete")
+    suspend fun deleteUser(
+        @Header("X-Admin-Email") adminEmail: String,
+        @Header("X-Admin-Password") adminPassword: String,
+        @Body body: Map<String, String>
+    ): ApiResponse<BatchResult>
 }

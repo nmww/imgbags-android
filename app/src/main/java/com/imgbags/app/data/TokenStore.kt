@@ -13,6 +13,8 @@ object TokenStore {
 
     private val KEY_TOKEN = stringPreferencesKey("token")
     private val KEY_EMAIL = stringPreferencesKey("email")
+    private val KEY_PASSWORD = stringPreferencesKey("password")
+    private val KEY_REMEMBER = stringPreferencesKey("remember")
     private val KEY_BASE_URL = stringPreferencesKey("base_url")
     private val KEY_AUTO_UPLOAD = stringPreferencesKey("auto_upload")
     private val KEY_DEFAULT_SPACE = stringPreferencesKey("default_space")
@@ -31,6 +33,30 @@ object TokenStore {
 
     suspend fun getEmail(context: Context): String? {
         return context.dataStore.data.first()[KEY_EMAIL]
+    }
+
+    /** 记住密码：存储密码明文（仅本机 DataStore，便于自动登录）。 */
+    suspend fun saveCredentials(context: Context, email: String, password: String) {
+        context.dataStore.edit {
+            it[KEY_EMAIL] = email
+            it[KEY_PASSWORD] = password
+            it[KEY_REMEMBER] = "true"
+        }
+    }
+
+    suspend fun getRememberedPassword(context: Context): String? {
+        return context.dataStore.data.first()[KEY_PASSWORD]
+    }
+
+    suspend fun isRemembered(context: Context): Boolean {
+        return context.dataStore.data.first()[KEY_REMEMBER]?.toBoolean() ?: false
+    }
+
+    suspend fun clearPassword(context: Context) {
+        context.dataStore.edit {
+            it.remove(KEY_PASSWORD)
+            it[KEY_REMEMBER] = "false"
+        }
     }
 
     suspend fun saveBaseUrl(context: Context, url: String) {
