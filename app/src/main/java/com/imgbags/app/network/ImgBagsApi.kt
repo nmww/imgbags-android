@@ -39,6 +39,13 @@ interface ImgBagsApi {
         @Body body: Map<String, String>
     ): ApiResponse<Space>
 
+    /** 删除空间 */
+    @POST("spaces/delete")
+    suspend fun deleteSpace(
+        @Header("X-Lsky-Token") token: String,
+        @Body body: Map<String, String>
+    ): ApiResponse<JsonObject>
+
     /** 空间列表 */
     @GET("spaces")
     suspend fun listSpaces(

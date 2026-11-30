@@ -29,7 +29,9 @@ data class UiState(
     val shareUrl: String? = null,
     val users: List<AccountUser> = emptyList(),
     val uploadProgress: Int = -1,  // -1 无任务，0..100 进度，100 完成
-    val uploadingCount: Int = 0
+    val uploadingCount: Int = 0,
+    val selectedKeys: Set<String> = emptySet(),  // 多选模式选中的图片 key
+    val selectionMode: Boolean = false           // 是否处于多选模式
 )
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -126,6 +128,49 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun deleteSpace(spaceId: Long) {
+        viewModelScope.launch {
+            try {
+                repo.deleteSpace(spaceId)
+                _state.value = _state.value.copy(
+                    currentSpace = null,
+                    message = "空间已删除"
+                )
+                refresh()
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(error = e.message ?: "删除空间失败")
+            }
+        }
+    }
+
+    /** 批量移动图片到目标空间 */
+    fun moveImages(keys: List<String>, targetSpaceId: Long) {
+        viewModelScope.launch {
+            try {
+                repo.moveImages(keys, targetSpaceId)
+                _state.value = _state.value.copy(message = "已移动 ${keys.size} 张图片")
+                refresh()
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(error = e.message ?: "移动失败")
+            }
+        }
+    }
+
+    /** 批量修改可见性（1=公开，0=私密） */
+    fun setPermission(keys: List<String>, permission: Int) {
+        viewModelScope.launch {
+            try {
+                repo.setPermission(keys, permission)
+                _state.value = _state.value.copy(
+                    message = if (permission == 1) "已设为公开" else "已设为私密"
+                )
+                refresh()
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(error = e.message ?: "设置失败")
+            }
+        }
+    }
+
     fun uploadFile(path: String) {
         viewModelScope.launch {
             _state.value = _state.value.copy(loading = true, message = null)
@@ -193,12 +238,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun createShare(spaceId: Long) {
         viewModelScope.launch {
             try {
+                // 先清空旧链接，避免展示残留的上一次分享结果
+                _state.value = _state.value.copy(shareUrl = null, error = null)
                 val share = repo.createShare(spaceId)
-                _state.value = _state.value.copy(shareUrl = share.shareUrl, message = "分享链接已生成")
+                val url = share.shareUrl
+                _state.value = _state.value.copy(
+                    shareUrl = url,
+                    message = if (url.isNullOrBlank()) "分享创建成功，但未返回链接" else "分享链接已生成"
+                )
             } catch (e: Exception) {
-                _state.value = _state.value.copy(error = e.message ?: "创建分享失败")
+                _state.value = _state.value.copy(shareUrl = null, error = e.message ?: "创建分享失败")
             }
         }
+    }
+
+    /** 打开分享对话框前调用：重置 shareUrl，避免残留上次结果 */
+    fun resetShare() {
+        _state.value = _state.value.copy(shareUrl = null, error = null)
     }
 
     /* ---------------- 管理员 ---------------- */
@@ -243,5 +299,42 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearMessage() {
         _state.value = _state.value.copy(message = null, shareUrl = null, error = null)
+    }
+
+    /* ---------------- 多选管理 ---------------- */
+
+    fun toggleSelect(key: String) {
+        val cur = _state.value.selectedKeys
+        val next = if (key in cur) cur - key else cur + key
+        _state.value = _state.value.copy(
+            selectedKeys = next,
+            selectionMode = next.isNotEmpty()
+        )
+    }
+
+    fun clearSelection() {
+        _state.value = _state.value.copy(selectedKeys = emptySet(), selectionMode = false)
+    }
+
+    fun selectAll() {
+        val all = _state.value.images.map { it.key }.toSet()
+        _state.value = _state.value.copy(selectedKeys = all, selectionMode = all.isNotEmpty())
+    }
+
+    fun deleteSelected() {
+        val keys = _state.value.selectedKeys.toList()
+        if (keys.isEmpty()) return
+        viewModelScope.launch {
+            try {
+                repo.deleteImages(keys)
+                clearSelection()
+                val spaceId = _state.value.currentSpace?.spaceId
+                val images = repo.listImages(spaceId, 1)
+                _state.value = _state.value.copy(images = images.items, totalImages = images.total)
+                _state.value = _state.value.copy(message = "已删除 ${keys.size} 张图片")
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(error = e.message ?: "删除失败")
+            }
+        }
     }
 }

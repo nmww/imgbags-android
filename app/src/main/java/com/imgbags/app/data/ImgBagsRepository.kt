@@ -61,6 +61,10 @@ class ImgBagsRepository(private val context: Context) {
         return requireOk(api.createSpace(token(), mapOf("name" to name)))
     }
 
+    suspend fun deleteSpace(spaceId: Long) {
+        requireOk(api.deleteSpace(token(), mapOf("space_id" to spaceId.toString())))
+    }
+
     suspend fun listSpaces(): List<Space> {
         return requireOk(api.listSpaces(token())).items
     }

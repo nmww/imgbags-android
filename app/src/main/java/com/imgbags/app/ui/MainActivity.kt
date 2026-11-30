@@ -14,6 +14,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -152,6 +157,10 @@ fun GalleryScreen(viewModel: MainViewModel, state: UiState) {
     var selectedImage by remember { mutableStateOf<ImageItem?>(null) }
     var showImageDialog by remember { mutableStateOf(false) }
     var cameraFile by remember { mutableStateOf<File?>(null) }
+    // 批量移动目标空间选择
+    var showMoveDialog by remember { mutableStateOf(false) }
+    // 删除空间确认
+    var showDeleteSpaceConfirm by remember { mutableStateOf<Space?>(null) }
 
     val cameraLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.TakePicture()
@@ -213,22 +222,48 @@ fun GalleryScreen(viewModel: MainViewModel, state: UiState) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(state.currentSpace?.name ?: "全部图片") },
-                actions = {
-                    if (state.isAdmin) {
-                        IconButton(onClick = { showAdmin = true }) {
-                            Icon(Icons.Filled.Settings, contentDescription = "设置")
+            if (state.selectionMode) {
+                // 多选模式操作栏
+                TopAppBar(
+                    title = { Text("已选 ${state.selectedKeys.size} 张") },
+                    navigationIcon = {
+                        IconButton(onClick = { viewModel.clearSelection() }) {
+                            Icon(Icons.Filled.Close, contentDescription = "取消多选")
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = { viewModel.selectAll() }) {
+                            Icon(Icons.Filled.SelectAll, contentDescription = "全选")
+                        }
+                        IconButton(onClick = { showMoveDialog = true }) {
+                            Icon(Icons.Filled.DriveFileMove, contentDescription = "移动")
+                        }
+                        IconButton(onClick = { viewModel.deleteSelected() }) {
+                            Icon(Icons.Filled.Delete, contentDescription = "删除", tint = MaterialTheme.colorScheme.error)
                         }
                     }
-                    IconButton(onClick = { showShare = true }) {
-                        Icon(Icons.Filled.Share, contentDescription = "分享")
+                )
+            } else {
+                TopAppBar(
+                    title = { Text(state.currentSpace?.name ?: "全部图片") },
+                    actions = {
+                        if (state.isAdmin) {
+                            IconButton(onClick = { showAdmin = true }) {
+                                Icon(Icons.Filled.Settings, contentDescription = "设置")
+                            }
+                        }
+                        IconButton(onClick = {
+                            viewModel.resetShare()
+                            showShare = true
+                        }) {
+                            Icon(Icons.Filled.Share, contentDescription = "分享")
+                        }
+                        IconButton(onClick = { viewModel.logout() }) {
+                            Icon(Icons.Filled.Logout, contentDescription = "退出")
+                        }
                     }
-                    IconButton(onClick = { viewModel.logout() }) {
-                        Icon(Icons.Filled.Logout, contentDescription = "退出")
-                    }
-                }
-            )
+                )
+            }
         },
         floatingActionButton = {
             Column(horizontalAlignment = Alignment.End) {
@@ -245,6 +280,8 @@ fun GalleryScreen(viewModel: MainViewModel, state: UiState) {
         Column(Modifier.padding(padding).fillMaxSize()) {
             SpaceBar(spaces = state.spaces, current = state.currentSpace, onSelect = {
                 viewModel.selectSpace(it)
+            }, onLongPressSpace = { sp ->
+                showDeleteSpaceConfirm = sp
             })
 
             // 批量上传进度条
@@ -303,9 +340,20 @@ fun GalleryScreen(viewModel: MainViewModel, state: UiState) {
                     items(state.images, key = { it.key }) { img ->
                         ImageCard(
                             img = img,
+                            selected = img.key in state.selectedKeys,
+                            selectionMode = state.selectionMode,
                             onClick = {
-                                selectedImage = img
-                                showImageDialog = true
+                                if (state.selectionMode) {
+                                    viewModel.toggleSelect(img.key)
+                                } else {
+                                    selectedImage = img
+                                    showImageDialog = true
+                                }
+                            },
+                            onLongClick = {
+                                if (!state.selectionMode) {
+                                    viewModel.toggleSelect(img.key)
+                                }
                             }
                         )
                     }
@@ -371,6 +419,38 @@ fun GalleryScreen(viewModel: MainViewModel, state: UiState) {
         )
     }
 
+    // 批量移动对话框
+    if (showMoveDialog) {
+        MoveDialog(
+            spaces = state.spaces,
+            currentSpace = state.currentSpace,
+            onMove = { targetSpaceId ->
+                viewModel.moveImages(state.selectedKeys.toList(), targetSpaceId)
+                viewModel.clearSelection()
+                showMoveDialog = false
+            },
+            onDismiss = { showMoveDialog = false }
+        )
+    }
+
+    // 删除空间确认对话框（长按空间触发）
+    showDeleteSpaceConfirm?.let { sp ->
+        AlertDialog(
+            onDismissRequest = { showDeleteSpaceConfirm = null },
+            title = { Text("删除空间") },
+            text = { Text("确定删除空间「${sp.name}」吗？其中的图片也会一并删除，此操作不可恢复。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteSpace(sp.spaceId)
+                    showDeleteSpaceConfirm = null
+                }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteSpaceConfirm = null }) { Text("取消") }
+            }
+        )
+    }
+
     if (showImageDialog && selectedImage != null) {
         ImageDetailDialog(
             img = selectedImage!!,
@@ -405,11 +485,13 @@ private fun copyToCache(context: android.content.Context, uri: Uri): File? {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun SpaceBar(spaces: List<Space>, current: Space?, onSelect: (Space?) -> Unit) {
+fun SpaceBar(spaces: List<Space>, current: Space?, onSelect: (Space?) -> Unit, onLongPressSpace: (Space) -> Unit = {}) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .horizontalScroll(androidx.compose.foundation.rememberScrollState())
             .padding(horizontal = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -421,35 +503,95 @@ fun SpaceBar(spaces: List<Space>, current: Space?, onSelect: (Space?) -> Unit) {
         spaces.forEach { sp ->
             FilterChip(
                 selected = current?.spaceId == sp.spaceId,
-                onClick = { onSelect(sp) },
-                label = { Text(sp.name) }
+                onClick = {},
+                label = { Text(sp.name) },
+                modifier = Modifier.combinedClickable(
+                    onClick = { onSelect(sp) },
+                    onLongClick = { onLongPressSpace(sp) }
+                )
             )
         }
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun ImageCard(img: ImageItem, onClick: () -> Unit) {
+fun ImageCard(img: ImageItem, selected: Boolean, selectionMode: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
     Card(
         modifier = Modifier
             .padding(4.dp)
-            .fillMaxWidth(),
-        onClick = onClick
+            .fillMaxWidth()
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            ),
+        border = if (selected) {
+            androidx.compose.foundation.BorderStroke(3.dp, MaterialTheme.colorScheme.primary)
+        } else null
     ) {
-        AsyncImage(
-            model = img.thumbnailUrl ?: img.url,
-            contentDescription = img.name,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .aspectRatio(1f)
-                .fillMaxWidth()
-        )
+        Box {
+            AsyncImage(
+                model = img.thumbnailUrl ?: img.url,
+                contentDescription = img.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .aspectRatio(1f)
+                    .fillMaxWidth()
+            )
+            if (selected) {
+                Icon(
+                    Icons.Filled.CheckCircle,
+                    contentDescription = "已选中",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                )
+            }
+        }
     }
+}
+
+/** 批量移动图片到目标空间 */
+@Composable
+fun MoveDialog(spaces: List<Space>, currentSpace: Space?, onMove: (Long) -> Unit, onDismiss: () -> Unit) {
+    val targets = spaces.filter { it.spaceId != currentSpace?.spaceId }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("移动到空间") },
+        text = {
+            if (targets.isEmpty()) {
+                Text("暂无其它空间可移动，请先创建新空间")
+            } else {
+                Column {
+                    Text("选择目标空间：")
+                    Spacer(Modifier.height(8.dp))
+                    targets.forEach { sp ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onMove(sp.spaceId) }
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Filled.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.width(12.dp))
+                            Text(sp.name)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        }
+    )
 }
 
 @Composable
 fun ShareDialog(space: Space?, shareUrl: String?, onCreate: () -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("分享图库") },
@@ -459,19 +601,29 @@ fun ShareDialog(space: Space?, shareUrl: String?, onCreate: () -> Unit, onDismis
                     Text("请先选择一个空间再分享")
                 } else {
                     Text("将分享「${space.name}」的全部图片")
-                    if (shareUrl != null) {
+                    if (!shareUrl.isNullOrBlank()) {
                         Spacer(Modifier.height(12.dp))
-                        Text("分享链接：", style = MaterialTheme.typography.labelMedium)
+                        Text("相册分享链接：", style = MaterialTheme.typography.labelMedium)
                         Spacer(Modifier.height(4.dp))
-                        Text(shareUrl, style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            shareUrl,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
                         Spacer(Modifier.height(12.dp))
-                        Button(onClick = {
-                            val send = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, shareUrl)
-                            }
-                            context.startActivity(Intent.createChooser(send, "分享图库"))
-                        }) { Text("通过其它应用分享") }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = {
+                                clipboard.setText(androidx.compose.ui.text.AnnotatedString(shareUrl))
+                                Toast.makeText(context, "链接已复制", Toast.LENGTH_SHORT).show()
+                            }) { Text("复制链接") }
+                            Button(onClick = {
+                                val send = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, shareUrl)
+                                }
+                                context.startActivity(Intent.createChooser(send, "分享图库"))
+                            }) { Text("通过应用分享") }
+                        }
                     }
                 }
             }
