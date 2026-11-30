@@ -153,6 +153,7 @@ fun GalleryScreen(viewModel: MainViewModel, state: UiState) {
     var showCreateSpace by remember { mutableStateOf(false) }
     var newSpaceName by remember { mutableStateOf("") }
     var showShare by remember { mutableStateOf(false) }
+    var imageShareMode by remember { mutableStateOf(false) }
     var showAdmin by remember { mutableStateOf(false) }
     var selectedImage by remember { mutableStateOf<ImageItem?>(null) }
     var showImageDialog by remember { mutableStateOf(false) }
@@ -188,6 +189,27 @@ fun GalleryScreen(viewModel: MainViewModel, state: UiState) {
         if (uris.isNotEmpty()) {
             val paths = uris.mapNotNull { copyToCache(context, it)?.absolutePath }
             viewModel.uploadFiles(paths)
+        }
+    }
+
+    // 选择整个文件夹上传：用系统文件管理器选目录，递归读取其中所有图片
+    val pickFolderLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        if (treeUri != null) {
+            // 取得对目录树的持久读取权限（部分系统需要）
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    treeUri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: Exception) {}
+            val paths = collectImagesFromTree(context, treeUri)
+            if (paths.isEmpty()) {
+                Toast.makeText(context, "该文件夹中没有图片", Toast.LENGTH_SHORT).show()
+            } else {
+                viewModel.uploadFiles(paths)
+            }
         }
     }
 
@@ -272,16 +294,18 @@ fun GalleryScreen(viewModel: MainViewModel, state: UiState) {
                 TopAppBar(
                     title = { Text(state.currentSpace?.name ?: "全部图片") },
                     actions = {
-                        if (state.isAdmin) {
-                            IconButton(onClick = { showAdmin = true }) {
-                                Icon(Icons.Filled.Settings, contentDescription = "设置")
-                            }
+                        IconButton(onClick = {
+                            viewModel.refreshSyncStatus()
+                            showAdmin = true
+                        }) {
+                            Icon(Icons.Filled.Settings, contentDescription = "设置")
                         }
                         IconButton(onClick = {
                             viewModel.resetShare()
+                            imageShareMode = false
                             showShare = true
                         }) {
-                            Icon(Icons.Filled.Share, contentDescription = "分享")
+                            Icon(Icons.Filled.Share, contentDescription = "分享图库")
                         }
                         IconButton(onClick = { viewModel.logout() }) {
                             Icon(Icons.Filled.Logout, contentDescription = "退出")
@@ -336,7 +360,7 @@ fun GalleryScreen(viewModel: MainViewModel, state: UiState) {
                 ) {
                     Icon(Icons.Filled.Upload, contentDescription = null)
                     Spacer(Modifier.width(4.dp))
-                    Text("单张上传")
+                    Text("单张")
                 }
                 Button(
                     onClick = {
@@ -348,7 +372,15 @@ fun GalleryScreen(viewModel: MainViewModel, state: UiState) {
                 ) {
                     Icon(Icons.Filled.LibraryAdd, contentDescription = null)
                     Spacer(Modifier.width(4.dp))
-                    Text("批量多选")
+                    Text("多选")
+                }
+                OutlinedButton(
+                    onClick = { pickFolderLauncher.launch(null) },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Filled.Folder, contentDescription = null)
+                    Spacer(Modifier.width(4.dp))
+                    Text("文件夹")
                 }
             }
 
@@ -429,9 +461,10 @@ fun GalleryScreen(viewModel: MainViewModel, state: UiState) {
         ShareDialog(
             space = space,
             shareUrl = state.shareUrl,
+            imageMode = imageShareMode,
             // space 为 null 表示"全部图片"，后端以 space_id=0 处理
             onCreate = { viewModel.createShare(space?.spaceId ?: 0L) },
-            onDismiss = { showShare = false; viewModel.clearMessage() }
+            onDismiss = { showShare = false; imageShareMode = false; viewModel.clearMessage() }
         )
     }
 
@@ -508,9 +541,66 @@ fun GalleryScreen(viewModel: MainViewModel, state: UiState) {
                 viewModel.deleteImages(listOf(selectedImage!!.key))
                 showImageDialog = false
             },
+            onSharePage = {
+                // 单图分享：生成适配手机端的分享页链接（默认显示缩略图，不再直接发原图大链接）
+                viewModel.createImageShare(listOf(selectedImage!!.key))
+                showImageDialog = false
+                imageShareMode = true
+                showShare = true
+            },
             onDismiss = { showImageDialog = false }
         )
     }
+}
+
+/**
+ * 递归读取用户选中的文件夹树，返回其中所有图片的缓存文件路径。
+ * 用 DocumentsContract.Document.MIME_TYPE 判断图片，兼容子目录。
+ */
+private fun collectImagesFromTree(context: android.content.Context, treeUri: Uri): List<String> {
+    val result = mutableListOf<String>()
+    val resolver = context.contentResolver
+
+    fun walk(dirUri: Uri, depth: Int) {
+        if (depth > 12) return // 防止过深递归
+        val childrenUri = try {
+            android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(
+                dirUri,
+                android.provider.DocumentsContract.getDocumentId(dirUri)
+            )
+        } catch (_: Exception) {
+            return
+        }
+        val projection = arrayOf(
+            android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE,
+            android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME
+        )
+        val cursor = try {
+            resolver.query(childrenUri, projection, null, null, null)
+        } catch (_: Exception) {
+            null
+        } ?: return
+        cursor.use { c ->
+            val idIdx = c.getColumnIndex(android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+            val mimeIdx = c.getColumnIndex(android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE)
+            while (c.moveToNext()) {
+                val id = if (idIdx >= 0) c.getString(idIdx) else null
+                if (id.isNullOrBlank()) continue
+                val mime = if (mimeIdx >= 0) c.getString(mimeIdx) ?: "" else ""
+                val childUri = android.provider.DocumentsContract.buildDocumentUriUsingTree(dirUri, id)
+                when {
+                    mime == android.provider.DocumentsContract.Document.MIME_TYPE_DIR -> walk(childUri, depth + 1)
+                    mime.startsWith("image/") -> {
+                        copyToCache(context, childUri)?.absolutePath?.let { result.add(it) }
+                    }
+                }
+            }
+        }
+    }
+
+    walk(treeUri, 0)
+    return result
 }
 
 /** 把 Uri 复制到缓存文件，返回 File（失败返回 null） */
@@ -639,22 +729,24 @@ fun MoveDialog(spaces: List<Space>, currentSpace: Space?, onMove: (Long) -> Unit
 }
 
 @Composable
-fun ShareDialog(space: Space?, shareUrl: String?, onCreate: () -> Unit, onDismiss: () -> Unit) {
+fun ShareDialog(space: Space?, shareUrl: String?, imageMode: Boolean = false, onCreate: () -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("分享图库") },
+        title = { Text(if (imageMode) "分享图片" else "分享图库") },
         text = {
             Column {
-                if (space == null) {
+                if (imageMode) {
+                    Text("生成一张图片的分享页，手机打开默认显示缩略图，不会铺满大图。")
+                } else if (space == null) {
                     Text("将分享「全部图片」中所有空间的内容")
                 } else {
                     Text("将分享「${space.name}」的全部图片")
                 }
                 if (!shareUrl.isNullOrBlank()) {
                     Spacer(Modifier.height(12.dp))
-                    Text("相册分享链接：", style = MaterialTheme.typography.labelMedium)
+                    Text(if (imageMode) "图片分享链接：" else "相册分享链接：", style = MaterialTheme.typography.labelMedium)
                     Spacer(Modifier.height(4.dp))
                     Text(
                         shareUrl,
@@ -679,10 +771,16 @@ fun ShareDialog(space: Space?, shareUrl: String?, onCreate: () -> Unit, onDismis
             }
         },
         confirmButton = {
-            TextButton(onClick = onCreate) { Text("生成分享链接") }
+            if (imageMode) {
+                TextButton(onClick = onDismiss) { Text("完成") }
+            } else {
+                TextButton(onClick = onCreate) { Text("生成分享链接") }
+            }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("关闭") }
+            if (!imageMode) {
+                TextButton(onClick = onDismiss) { Text("关闭") }
+            }
         }
     )
 }
@@ -824,6 +922,12 @@ fun SettingsDialog(
                 }
                 Spacer(Modifier.height(8.dp))
                 OutlinedButton(onClick = onSyncNow) { Text("立即同步一次") }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "上次同步：${state.lastSyncResult}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.outline
+                )
 
                 if (state.isAdmin) {
                     HorizontalDivider(Modifier.padding(vertical = 12.dp))
@@ -910,7 +1014,7 @@ fun SettingsDialog(
 }
 
 @Composable
-fun ImageDetailDialog(img: ImageItem, onDelete: () -> Unit, onDismiss: () -> Unit) {
+fun ImageDetailDialog(img: ImageItem, onDelete: () -> Unit, onSharePage: () -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -932,13 +1036,15 @@ fun ImageDetailDialog(img: ImageItem, onDelete: () -> Unit, onDismiss: () -> Uni
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(Modifier.height(8.dp))
-                Button(onClick = {
+                Button(onClick = onSharePage) { Text("生成分享页链接（推荐）") }
+                Spacer(Modifier.height(6.dp))
+                TextButton(onClick = {
                     val send = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
                         putExtra(Intent.EXTRA_TEXT, img.url ?: "")
                     }
-                    context.startActivity(Intent.createChooser(send, "分享图片链接"))
-                }) { Text("分享链接") }
+                    context.startActivity(Intent.createChooser(send, "分享原图直链"))
+                }) { Text("分享原图直链") }
             }
         },
         confirmButton = {
