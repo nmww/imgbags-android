@@ -20,6 +20,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -33,7 +34,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -47,12 +52,41 @@ import com.imgbags.app.network.Space
 import kotlinx.coroutines.launch
 import java.io.File
 
+/* ---------------- 统一视觉规范 ---------------- */
+private object AppTheme {
+    val Brand = Color(0xFF5B4AE0)          // 品牌紫
+    val BrandDark = Color(0xFF4636C4)
+    val BrandSoft = Color(0xFFEEEAFE)      // 浅紫底
+    val Success = Color(0xFF2E9E63)
+    val Danger = Color(0xFFD9483B)
+    val CardShape = RoundedCornerShape(14.dp)
+    val ChipShape = RoundedCornerShape(20.dp)
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme {
-                AppRoot()
+            MaterialTheme(
+                colorScheme = lightColorScheme(
+                    primary = AppTheme.Brand,
+                    onPrimary = Color.White,
+                    primaryContainer = AppTheme.BrandSoft,
+                    onPrimaryContainer = AppTheme.BrandDark,
+                    secondary = AppTheme.BrandDark,
+                    surface = Color(0xFFFFFFFF),
+                    surfaceVariant = Color(0xFFF4F2FB),
+                    background = Color(0xFFF7F6FB),
+                    error = AppTheme.Danger
+                ),
+                typography = Typography(
+                    titleLarge = Typography().titleLarge.copy(fontWeight = FontWeight.Bold),
+                    titleMedium = Typography().titleMedium.copy(fontWeight = FontWeight.SemiBold)
+                )
+            ) {
+                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    AppRoot()
+                }
             }
         }
     }
@@ -90,57 +124,98 @@ fun LoginScreen(viewModel: MainViewModel, state: UiState) {
         }
     }
 
-    Surface(modifier = Modifier.fillMaxSize()) {
+    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(24.dp),
+                .padding(horizontal = 24.dp, vertical = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Text("ImgBags", style = MaterialTheme.typography.headlineLarge)
-            Text("私有云图床 · 手机同步", style = MaterialTheme.typography.bodyMedium)
+            // 品牌 Logo
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = AppTheme.Brand,
+                shadowElevation = 8.dp,
+                modifier = Modifier.size(80.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Filled.CloudQueue,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(44.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.height(20.dp))
+            Text("ImgBags", style = MaterialTheme.typography.headlineLarge, color = AppTheme.Brand)
+            Spacer(Modifier.height(4.dp))
+            Text("私有云图床 · 随时备份你的照片", style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.outline)
             Spacer(Modifier.height(32.dp))
-            OutlinedTextField(
-                value = email,
-                onValueChange = { email = it },
-                label = { Text("邮箱") },
+
+            Card(
+                shape = AppTheme.CardShape,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                 modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
-                value = password,
-                onValueChange = { password = it },
-                label = { Text("密码") },
-                modifier = Modifier.fillMaxWidth(),
-                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()
-            )
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
             ) {
-                Checkbox(checked = remember, onCheckedChange = { remember = it })
-                Text("记住账号密码", style = MaterialTheme.typography.bodyMedium)
-            }
-            Spacer(Modifier.height(16.dp))
-            Button(
-                onClick = { viewModel.login(email.trim(), password, remember) },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = !state.loading
-            ) {
-                Text(if (state.loading) "登录中..." else "登录")
-            }
-            state.error?.let {
-                Spacer(Modifier.height(12.dp))
-                Text(it, color = MaterialTheme.colorScheme.error)
+                Column(Modifier.padding(20.dp)) {
+                    OutlinedTextField(
+                        value = email,
+                        onValueChange = { email = it },
+                        label = { Text("邮箱") },
+                        leadingIcon = { Icon(Icons.Filled.Email, contentDescription = null) },
+                        singleLine = true,
+                        shape = AppTheme.ChipShape,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = { Text("密码") },
+                        leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
+                        singleLine = true,
+                        shape = AppTheme.ChipShape,
+                        modifier = Modifier.fillMaxWidth(),
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clickable { remember = !remember },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(checked = remember, onCheckedChange = { remember = it })
+                        Text("记住账号密码", style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Button(
+                        onClick = { viewModel.login(email.trim(), password, remember) },
+                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                        shape = AppTheme.ChipShape,
+                        enabled = !state.loading
+                    ) {
+                        if (state.loading) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text(if (state.loading) "登录中..." else "登录")
+                    }
+                    state.error?.let {
+                        Spacer(Modifier.height(12.dp))
+                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
             }
             Spacer(Modifier.height(24.dp))
             Text(
                 "没有账号？请联系管理员在 App 内分配，或网页端注册。",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.outline
+                color = MaterialTheme.colorScheme.outline,
+                textAlign = TextAlign.Center
             )
         }
     }
@@ -292,23 +367,36 @@ fun GalleryScreen(viewModel: MainViewModel, state: UiState) {
                 )
             } else {
                 TopAppBar(
-                    title = { Text(state.currentSpace?.name ?: "全部图片") },
-                    actions = {
-                        IconButton(onClick = {
-                            viewModel.refreshSyncStatus()
-                            showAdmin = true
-                        }) {
-                            Icon(Icons.Filled.Settings, contentDescription = "设置")
+                    title = {
+                        Column {
+                            Text(
+                                state.currentSpace?.name ?: "全部图片",
+                                style = MaterialTheme.typography.titleLarge
+                            )
+                            Text(
+                                "${state.totalImages} 张图片 · ${state.spaces.size} 个空间",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.outline
+                            )
                         }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        titleContentColor = MaterialTheme.colorScheme.onSurface
+                    ),
+                    actions = {
                         IconButton(onClick = {
                             viewModel.resetShare()
                             imageShareMode = false
                             showShare = true
                         }) {
-                            Icon(Icons.Filled.Share, contentDescription = "分享图库")
+                            Icon(Icons.Filled.Share, contentDescription = "分享图库", tint = AppTheme.Brand)
                         }
-                        IconButton(onClick = { viewModel.logout() }) {
-                            Icon(Icons.Filled.Logout, contentDescription = "退出")
+                        IconButton(onClick = {
+                            viewModel.refreshSyncStatus()
+                            showAdmin = true
+                        }) {
+                            Icon(Icons.Filled.Settings, contentDescription = "设置", tint = AppTheme.Brand)
                         }
                     }
                 )
@@ -316,22 +404,48 @@ fun GalleryScreen(viewModel: MainViewModel, state: UiState) {
         },
         floatingActionButton = {
             Column(horizontalAlignment = Alignment.End) {
-                FloatingActionButton(onClick = { showCreateSpace = true }) {
+                FloatingActionButton(
+                    onClick = { showCreateSpace = true },
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    contentColor = AppTheme.Brand,
+                    shape = RoundedCornerShape(18.dp)
+                ) {
                     Icon(Icons.Filled.CreateNewFolder, contentDescription = "新建空间")
                 }
                 Spacer(Modifier.height(12.dp))
-                FloatingActionButton(onClick = onTakePhoto) {
+                FloatingActionButton(
+                    onClick = onTakePhoto,
+                    containerColor = AppTheme.Brand,
+                    contentColor = Color.White,
+                    shape = RoundedCornerShape(18.dp)
+                ) {
                     Icon(Icons.Filled.PhotoCamera, contentDescription = "拍照上传")
                 }
             }
         }
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
-            SpaceBar(spaces = state.spaces, current = state.currentSpace, onSelect = {
+            SpaceBar(spaces = state.spaces, current = state.currentSpace,
+                totalImages = state.totalImages, onSelect = {
                 viewModel.selectSpace(it)
             }, onLongPressSpace = { sp ->
                 showDeleteSpaceConfirm = sp
             })
+
+            // 统计概览条：总图片 / 空间数 / 当前空间
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                StatChip(icon = Icons.Filled.PhotoLibrary, value = "${state.totalImages}", label = "总图片",
+                    modifier = Modifier.weight(1f))
+                StatChip(icon = Icons.Filled.Folder, value = "${state.spaces.size}", label = "空间",
+                    modifier = Modifier.weight(1f))
+                val currentCount = state.currentSpace?.imageNum
+                StatChip(icon = Icons.Filled.Photo, value = "${currentCount ?: state.totalImages}",
+                    label = if (currentCount != null) "当前空间" else "全部",
+                    modifier = Modifier.weight(1f))
+            }
 
             // 批量上传进度条
             if (state.uploadProgress >= 0 && state.uploadingCount > 0) {
@@ -346,54 +460,85 @@ fun GalleryScreen(viewModel: MainViewModel, state: UiState) {
                 )
             }
 
+            // 上传操作区：图标在上、文字在下，避免窄屏文字竖排折行
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                OutlinedButton(
-                    onClick = {
-                        pickImageLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
-                    },
+                UploadActionButton(
+                    icon = Icons.Filled.AddPhotoAlternate,
+                    label = "单张上传",
+                    filled = false,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(Icons.Filled.Upload, contentDescription = null)
-                    Spacer(Modifier.width(4.dp))
-                    Text("单张")
+                    pickImageLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
                 }
-                Button(
-                    onClick = {
-                        pickMultipleLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
-                    },
+                UploadActionButton(
+                    icon = Icons.Filled.PhotoLibrary,
+                    label = "批量多选",
+                    filled = true,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(Icons.Filled.LibraryAdd, contentDescription = null)
-                    Spacer(Modifier.width(4.dp))
-                    Text("多选")
+                    pickMultipleLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
                 }
-                OutlinedButton(
-                    onClick = {
-                        Toast.makeText(context, "在文件管理器里选好文件夹后，点底部「使用此文件夹」", Toast.LENGTH_LONG).show()
-                        pickFolderLauncher.launch(null)
-                    },
+                UploadActionButton(
+                    icon = Icons.Filled.FolderOpen,
+                    label = "整个文件夹",
+                    filled = false,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(Icons.Filled.Folder, contentDescription = null)
-                    Spacer(Modifier.width(4.dp))
-                    Text("文件夹")
+                    Toast.makeText(context, "在文件管理器里选好文件夹后，点底部「使用此文件夹」", Toast.LENGTH_LONG).show()
+                    pickFolderLauncher.launch(null)
                 }
             }
 
             if (state.loading) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator(color = AppTheme.Brand)
+                        Spacer(Modifier.height(12.dp))
+                        Text("正在加载图片...", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.outline)
+                    }
+                }
+            } else if (state.images.isEmpty()) {
+                // 空状态引导
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.padding(32.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = AppTheme.BrandSoft,
+                            modifier = Modifier.size(88.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Filled.PhotoAlbum, contentDescription = null,
+                                    tint = AppTheme.Brand, modifier = Modifier.size(44.dp))
+                            }
+                        }
+                        Spacer(Modifier.height(16.dp))
+                        Text(
+                            if (state.currentSpace == null) "还没有图片" else "这个空间还是空的",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "点上面的「单张上传 / 批量多选 / 整个文件夹」\n把照片备份到你的私有云图床",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.outline,
+                            textAlign = TextAlign.Center
+                        )
+                    }
                 }
             } else {
                 LazyVerticalGrid(
-                    columns = GridCells.Fixed(3),
+                    columns = GridCells.Adaptive(minSize = 108.dp),
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(8.dp)
                 ) {
@@ -628,28 +773,91 @@ private fun copyToCache(context: android.content.Context, uri: Uri): File? {
     }
 }
 
+/** 统计小卡片：图标 + 数字 + 标签 */
+@Composable
+private fun StatChip(icon: ImageVector, value: String, label: String, modifier: Modifier = Modifier) {
+    Surface(
+        shape = AppTheme.CardShape,
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(icon, contentDescription = null, tint = AppTheme.Brand, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Column {
+                Text(value, style = MaterialTheme.typography.titleMedium, color = AppTheme.BrandDark)
+                Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+            }
+        }
+    }
+}
+
+/** 上传操作按钮：图标在上、文字在下，窄屏也不会折行 */
+@Composable
+private fun UploadActionButton(
+    icon: ImageVector,
+    label: String,
+    filled: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val content: @Composable ColumnScope.() -> Unit = {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.height(5.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+    if (filled) {
+        Button(
+            onClick = onClick,
+            modifier = modifier.height(74.dp),
+            shape = AppTheme.CardShape,
+            contentPadding = PaddingValues(vertical = 10.dp)
+        ) { Column(horizontalAlignment = Alignment.CenterHorizontally, content = content) }
+    } else {
+        OutlinedButton(
+            onClick = onClick,
+            modifier = modifier.height(74.dp),
+            shape = AppTheme.CardShape,
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = AppTheme.Brand),
+            border = BorderStroke(1.dp, AppTheme.Brand.copy(alpha = 0.45f)),
+            contentPadding = PaddingValues(vertical = 10.dp)
+        ) { Column(horizontalAlignment = Alignment.CenterHorizontally, content = content) }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun SpaceBar(spaces: List<Space>, current: Space?, onSelect: (Space?) -> Unit, onLongPressSpace: (Space) -> Unit = {}) {
+fun SpaceBar(spaces: List<Space>, current: Space?, totalImages: Int = 0,
+             onSelect: (Space?) -> Unit, onLongPressSpace: (Space) -> Unit = {}) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(androidx.compose.foundation.rememberScrollState())
-            .padding(horizontal = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         FilterChip(
             selected = current == null,
             onClick = { onSelect(null) },
-            label = { Text("全部") }
+            label = { Text("全部 · $totalImages") },
+            shape = AppTheme.ChipShape
         )
         spaces.forEach { sp ->
             // 注意：FilterChip 自带 clickable，onClick 必须在此处设置。
-            // 之前写在 modifier.combinedClickable 里会被 Chip 自己的点击吃掉，导致点击无反应。
             FilterChip(
                 selected = current?.spaceId == sp.spaceId,
                 onClick = { onSelect(sp) },
-                label = { Text(sp.name) },
+                label = { Text("${sp.name} · ${sp.imageNum ?: 0}") },
+                shape = AppTheme.ChipShape,
                 modifier = Modifier.combinedClickable(
                     onClick = { onSelect(sp) },
                     onLongClick = { onLongPressSpace(sp) }
@@ -666,32 +874,30 @@ fun ImageCard(img: ImageItem, selected: Boolean, selectionMode: Boolean, onClick
         modifier = Modifier
             .padding(4.dp)
             .fillMaxWidth()
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick
-            ),
-        border = if (selected) {
-            androidx.compose.foundation.BorderStroke(3.dp, MaterialTheme.colorScheme.primary)
-        } else null
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        shape = AppTheme.CardShape,
+        border = if (selected) BorderStroke(3.dp, AppTheme.Brand) else null,
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
         Box {
             AsyncImage(
                 model = img.thumbnailUrl ?: img.url,
                 contentDescription = img.name,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .aspectRatio(1f)
-                    .fillMaxWidth()
+                modifier = Modifier.aspectRatio(1f).fillMaxWidth()
             )
             if (selected) {
-                Icon(
-                    Icons.Filled.CheckCircle,
-                    contentDescription = "已选中",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(6.dp)
-                )
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = AppTheme.Brand,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(26.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Filled.Check, contentDescription = "已选中",
+                            tint = Color.White, modifier = Modifier.size(16.dp))
+                    }
+                }
             }
         }
     }
@@ -712,16 +918,21 @@ fun MoveDialog(spaces: List<Space>, currentSpace: Space?, onMove: (Long) -> Unit
                     Text("选择目标空间：")
                     Spacer(Modifier.height(8.dp))
                     targets.forEach { sp ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
+                        Surface(
+                            shape = AppTheme.CardShape,
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
                                 .clickable { onMove(sp.spaceId) }
-                                .padding(vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Filled.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            Spacer(Modifier.width(12.dp))
-                            Text(sp.name)
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Filled.Folder, contentDescription = null, tint = AppTheme.Brand)
+                                Spacer(Modifier.width(12.dp))
+                                Text(sp.name, modifier = Modifier.weight(1f))
+                                Badge { Text("${sp.imageNum ?: 0} 张") }
+                            }
                         }
                     }
                 }
@@ -750,34 +961,63 @@ fun ShareDialog(space: Space?, shareUrl: String?, imageMode: Boolean = false, on
                     Text("将分享「${space.name}」的全部图片")
                 }
                 if (!shareUrl.isNullOrBlank()) {
+                    Spacer(Modifier.height(14.dp))
+                    // 链接展示卡片
+                    Surface(
+                        shape = AppTheme.CardShape,
+                        color = AppTheme.BrandSoft,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text(if (imageMode) "图片分享链接" else "相册分享链接",
+                                style = MaterialTheme.typography.labelMedium, color = AppTheme.Brand)
+                            Spacer(Modifier.height(4.dp))
+                            Text(shareUrl, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
                     Spacer(Modifier.height(12.dp))
-                    Text(if (imageMode) "图片分享链接：" else "相册分享链接：", style = MaterialTheme.typography.labelMedium)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        shareUrl,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = {
-                            clipboard.setText(androidx.compose.ui.text.AnnotatedString(shareUrl))
-                            Toast.makeText(context, "链接已复制", Toast.LENGTH_SHORT).show()
-                        }) { Text("复制链接") }
-                        Button(onClick = {
-                            try {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(shareUrl)))
-                            } catch (e: Exception) {
-                                Toast.makeText(context, "没有可用的浏览器", Toast.LENGTH_SHORT).show()
-                            }
-                        }) { Text("打开链接") }
-                        Button(onClick = {
-                            val send = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, shareUrl)
-                            }
-                            context.startActivity(Intent.createChooser(send, "分享图库"))
-                        }) { Text("通过应用分享") }
+                    // 纵向按钮，每个占满宽度，避免文字竖排
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                clipboard.setText(androidx.compose.ui.text.AnnotatedString(shareUrl))
+                                Toast.makeText(context, "链接已复制", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.fillMaxWidth(), shape = AppTheme.ChipShape
+                        ) {
+                            Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("复制链接")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                try {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(shareUrl)))
+                                } catch (e: Exception) {
+                                    Toast.makeText(context, "没有可用的浏览器", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(), shape = AppTheme.ChipShape
+                        ) {
+                            Icon(Icons.Filled.OpenInBrowser, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("在浏览器打开")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val send = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, shareUrl)
+                                }
+                                context.startActivity(Intent.createChooser(send, "分享图库"))
+                            },
+                            modifier = Modifier.fillMaxWidth(), shape = AppTheme.ChipShape
+                        ) {
+                            Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("通过其他应用分享")
+                        }
                     }
                 }
             }
@@ -796,6 +1036,21 @@ fun ShareDialog(space: Space?, shareUrl: String?, imageMode: Boolean = false, on
         }
     )
 }
+/** 设置页分组标题：图标 + 标题 */
+@Composable
+private fun SettingsSection(icon: ImageVector, title: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
+        Surface(shape = RoundedCornerShape(8.dp), color = AppTheme.BrandSoft, modifier = Modifier.size(28.dp)) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = null, tint = AppTheme.Brand, modifier = Modifier.size(16.dp))
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        Text(title, style = MaterialTheme.typography.titleMedium, color = AppTheme.BrandDark)
+    }
+    Spacer(Modifier.height(8.dp))
+}
+
 /**
  * 设置页：常规设置（服务器地址 / 默认空间 / 分享有效期 / 可见性）、
  * 相册自动同步（开关 / 间隔 / 立即同步）、管理员账号分配。
@@ -831,12 +1086,23 @@ fun SettingsDialog(
         title = { Text("设置") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("当前账号：${state.email}", style = MaterialTheme.typography.bodySmall)
-                Spacer(Modifier.height(12.dp))
+                Surface(shape = AppTheme.ChipShape, color = AppTheme.BrandSoft, modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Filled.AccountCircle, contentDescription = null, tint = AppTheme.Brand)
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text("当前账号", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+                            Text(state.email, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
 
                 /* ------------------------- 服务器地址 ------------------------- */
-                Text("服务器地址", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(6.dp))
+                SettingsSection(Icons.Filled.Cloud, "服务器地址")
                 OutlinedTextField(
                     value = baseUrlInput,
                     onValueChange = { baseUrlInput = it },
@@ -849,8 +1115,7 @@ fun SettingsDialog(
                 HorizontalDivider(Modifier.padding(vertical = 12.dp))
 
                 /* ------------------------- 默认上传空间 ------------------------- */
-                Text("默认上传空间", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(6.dp))
+                SettingsSection(Icons.Filled.Folder, "默认上传空间")
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -872,8 +1137,7 @@ fun SettingsDialog(
                 HorizontalDivider(Modifier.padding(vertical = 12.dp))
 
                 /* ------------------------- 分享有效期 ------------------------- */
-                Text("分享链接有效期", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(6.dp))
+                SettingsSection(Icons.Filled.Timer, "分享链接有效期")
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -890,8 +1154,7 @@ fun SettingsDialog(
                 HorizontalDivider(Modifier.padding(vertical = 12.dp))
 
                 /* ------------------------- 默认可见性 ------------------------- */
-                Text("新上传图片默认可见性", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(6.dp))
+                SettingsSection(Icons.Filled.Visibility, "新上传图片默认可见性")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = state.defaultPermission == 1,
@@ -908,8 +1171,7 @@ fun SettingsDialog(
                 HorizontalDivider(Modifier.padding(vertical = 12.dp))
 
                 /* ------------------------- 相册自动同步 ------------------------- */
-                Text("相册自动同步", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(4.dp))
+                SettingsSection(Icons.Filled.Sync, "相册自动同步")
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("自动上传手机相册新照片", style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.weight(1f))
@@ -932,20 +1194,31 @@ fun SettingsDialog(
                         }
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(onClick = onSyncNow) { Text("立即同步一次") }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "上次同步：${state.lastSyncResult}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.outline
-                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = onSyncNow,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = AppTheme.ChipShape
+                ) {
+                    Icon(Icons.Filled.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("立即同步一次")
+                }
+                Spacer(Modifier.height(6.dp))
+                Surface(shape = AppTheme.CardShape, color = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier.fillMaxWidth()) {
+                    Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.History, contentDescription = null, tint = AppTheme.Brand,
+                            modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text("上次同步：${state.lastSyncResult}", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
 
                 if (state.isAdmin) {
                     HorizontalDivider(Modifier.padding(vertical = 12.dp))
                     /* ------------------------- 管理员 ------------------------- */
-                    Text("管理员：账号分配", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(6.dp))
+                    SettingsSection(Icons.Filled.AdminPanelSettings, "管理员 · 账号分配")
                     OutlinedTextField(
                         value = adminPwd,
                         onValueChange = { adminPwd = it },
@@ -1015,7 +1288,17 @@ fun SettingsDialog(
                 }
 
                 HorizontalDivider(Modifier.padding(vertical = 12.dp))
-                OutlinedButton(onClick = onLogout) { Text("退出登录") }
+                OutlinedButton(
+                    onClick = onLogout,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = AppTheme.ChipShape,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = AppTheme.Danger),
+                    border = BorderStroke(1.dp, AppTheme.Danger.copy(alpha = 0.5f))
+                ) {
+                    Icon(Icons.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("退出登录")
+                }
                 Spacer(Modifier.height(8.dp))
             }
         },
@@ -1030,33 +1313,59 @@ fun ImageDetailDialog(img: ImageItem, onDelete: () -> Unit, onSharePage: () -> U
     val context = LocalContext.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(img.originName ?: img.name ?: "图片") },
+        title = { Text(img.originName ?: img.name ?: "图片", style = MaterialTheme.typography.titleMedium) },
         text = {
             Column {
-                AsyncImage(
-                    model = img.url,
-                    contentDescription = img.name,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxWidth().height(240.dp)
-                )
-                Spacer(Modifier.height(12.dp))
+                Surface(
+                    shape = AppTheme.CardShape,
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    AsyncImage(
+                        model = img.thumbnailUrl ?: img.url,
+                        contentDescription = img.name,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxWidth().height(220.dp)
+                    )
+                }
+                Spacer(Modifier.height(14.dp))
+                // 图片信息
+                img.width?.let { w ->
+                    img.height?.let { h ->
+                        Text("尺寸 ${w.toInt()} × ${h.toInt()}",
+                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+                        Spacer(Modifier.height(6.dp))
+                    }
+                }
                 Text("直链：", style = MaterialTheme.typography.labelMedium)
                 Text(
                     img.url ?: "",
                     style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.outline,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(Modifier.height(8.dp))
-                Button(onClick = onSharePage) { Text("生成分享页链接（推荐）") }
-                Spacer(Modifier.height(6.dp))
-                TextButton(onClick = {
-                    val send = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, img.url ?: "")
-                    }
-                    context.startActivity(Intent.createChooser(send, "分享原图直链"))
-                }) { Text("分享原图直链") }
+                Spacer(Modifier.height(14.dp))
+                Button(
+                    onClick = onSharePage,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = AppTheme.ChipShape
+                ) {
+                    Icon(Icons.Filled.Link, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("生成分享页链接（推荐）")
+                }
+                Spacer(Modifier.height(4.dp))
+                TextButton(
+                    onClick = {
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, img.url ?: "")
+                        }
+                        context.startActivity(Intent.createChooser(send, "分享原图直链"))
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("分享原图直链") }
             }
         },
         confirmButton = {
