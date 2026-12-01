@@ -1109,8 +1109,16 @@ fun SettingsDialog(
                     label = { Text("站点地址") },
                     modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(Modifier.height(6.dp))
-                Button(onClick = { onUpdateBaseUrl(baseUrlInput) }) { Text("保存地址") }
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    onClick = { onUpdateBaseUrl(baseUrlInput) },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = AppTheme.ChipShape
+                ) {
+                    Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("保存地址")
+                }
 
                 HorizontalDivider(Modifier.padding(vertical = 12.dp))
 
@@ -1227,7 +1235,14 @@ fun SettingsDialog(
                         visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()
                     )
                     Spacer(Modifier.height(6.dp))
-                    Button(onClick = { onLoadUsers(adminPwd) }, enabled = adminPwd.isNotEmpty()) {
+                    Button(
+                        onClick = { onLoadUsers(adminPwd) },
+                        enabled = adminPwd.isNotEmpty(),
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = AppTheme.ChipShape
+                    ) {
+                        Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
                         Text("刷新用户列表")
                     }
                     Spacer(Modifier.height(10.dp))
@@ -1258,8 +1273,14 @@ fun SettingsDialog(
                             onCreateUser(adminPwd, newEmail.trim(), newPwd, newName.trim())
                             newEmail = ""; newName = ""; newPwd = ""
                         },
-                        enabled = adminPwd.isNotEmpty() && newEmail.contains("@") && newPwd.length >= 8
-                    ) { Text("创建账号") }
+                        enabled = adminPwd.isNotEmpty() && newEmail.contains("@") && newPwd.length >= 8,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = AppTheme.ChipShape
+                    ) {
+                        Icon(Icons.Filled.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("创建账号")
+                    }
 
                     Spacer(Modifier.height(10.dp))
                     Text("用户列表（${state.users.size}）", style = MaterialTheme.typography.titleMedium)
