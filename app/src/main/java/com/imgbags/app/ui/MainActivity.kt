@@ -467,7 +467,7 @@ fun GalleryScreen(viewModel: MainViewModel, state: UiState) {
             imageMode = imageShareMode,
             // space 为 null 表示"全部图片"，后端以 space_id=0 处理
             onCreate = { viewModel.createShare(space?.spaceId ?: 0L) },
-            onDismiss = { showShare = false; imageShareMode = false; viewModel.clearMessage() }
+            onDismiss = { showShare = false; imageShareMode = false; viewModel.clearMessage(); viewModel.clearShareUrl() }
         )
     }
 
@@ -644,9 +644,11 @@ fun SpaceBar(spaces: List<Space>, current: Space?, onSelect: (Space?) -> Unit, o
             label = { Text("全部") }
         )
         spaces.forEach { sp ->
+            // 注意：FilterChip 自带 clickable，onClick 必须在此处设置。
+            // 之前写在 modifier.combinedClickable 里会被 Chip 自己的点击吃掉，导致点击无反应。
             FilterChip(
                 selected = current?.spaceId == sp.spaceId,
-                onClick = {},
+                onClick = { onSelect(sp) },
                 label = { Text(sp.name) },
                 modifier = Modifier.combinedClickable(
                     onClick = { onSelect(sp) },
@@ -762,6 +764,13 @@ fun ShareDialog(space: Space?, shareUrl: String?, imageMode: Boolean = false, on
                             clipboard.setText(androidx.compose.ui.text.AnnotatedString(shareUrl))
                             Toast.makeText(context, "链接已复制", Toast.LENGTH_SHORT).show()
                         }) { Text("复制链接") }
+                        Button(onClick = {
+                            try {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(shareUrl)))
+                            } catch (e: Exception) {
+                                Toast.makeText(context, "没有可用的浏览器", Toast.LENGTH_SHORT).show()
+                            }
+                        }) { Text("打开链接") }
                         Button(onClick = {
                             val send = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
