@@ -11,8 +11,8 @@ android {
         applicationId = "com.imgbags.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 5
+        versionName = "1.2.2"
     }
 
     // 签名：Release 优先读环境变量（GitHub Action 注入），否则用 debug 签名
