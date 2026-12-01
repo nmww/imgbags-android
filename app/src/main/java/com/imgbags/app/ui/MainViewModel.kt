@@ -483,7 +483,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun clearMessage() {
-        _state.value = _state.value.copy(message = null, shareUrl = null, error = null)
+        // 只清提示，绝不清 shareUrl：Toast 展示时会调用本方法，
+        // 之前顺手清空 shareUrl 导致分享链接刚生成就被抹掉，对话框永远显示不出链接。
+        _state.value = _state.value.copy(message = null, error = null)
+    }
+
+    /** 关闭分享对话框时显式清空链接 */
+    fun clearShareUrl() {
+        _state.value = _state.value.copy(shareUrl = null)
     }
 
     /* ---------------- 多选管理 ---------------- */
